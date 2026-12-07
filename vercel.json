@@ -1,8 +1,8 @@
 {
   "framework": null,
   "installCommand": "npm install",
-  "buildCommand": "",
-  "outputDirectory": ".",
+  "buildCommand": "mkdir -p dist && cp index.html app.js dist/",
+  "outputDirectory": "dist",
   "headers": [
     {
       "source": "/(.*)",
