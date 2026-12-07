@@ -1,4 +1,5 @@
 export default {async fetch(request,env){
+ if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
  const update=await request.json(), m=update.message;
  if(m?.chat?.type==='private'&&/^\/start(?:\s|$)/.test(m.text||'')){
