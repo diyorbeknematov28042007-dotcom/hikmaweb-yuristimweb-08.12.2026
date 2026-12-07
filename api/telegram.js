@@ -13,6 +13,12 @@ const id=process.env.TELEGRAM_OIDC_CLIENT_ID,secret=process.env.TELEGRAM_OIDC_CL
 if(!id||!secret)throw Error();
 const a=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}}),c=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false}});
 const action=req.query.action;
+const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
+const lim=await a.rpc('take_auth_rate_limit',{p_bucket:createHash('sha256').update(ip+'|oidc|'+action).digest('hex'),p_limit:30,p_seconds:60});
+if(lim.error)return res.status(503).json({error:'Xizmat vaqtincha mavjud emas'});
+if(!lim.data)return res.status(429).json({error:'Juda ko‘p urinish'});
+if(action==='start'&&req.method!=='GET')return res.status(405).end();
+if(action==='callback'&&req.method!=='GET')return res.status(405).end();
 if(action==='start'||action==='link'){
 let uid=null;
 if(action==='link'){if(req.method!=='POST')return res.status(405).end();const u=await a.auth.getUser(String(req.headers.authorization||'').replace(/^Bearer /,''));if(u.error||!u.data.user)return res.status(401).end();uid=u.data.user.id}
@@ -36,5 +42,5 @@ return res.redirect(302,base+'/?telegram=success');
 }
 if(action==='exchange'&&req.method==='POST'){const x=unseal(read(req,'tg_exchange'));res.setHeader('Set-Cookie',cookie('tg_exchange','',0));const q=await c.auth.verifyOtp({token_hash:x.hash,type:'email'});if(q.error||!q.data.session)throw Error();return res.json({session:q.data.session})}
 return res.status(400).json({error:'Noma’lum amal'});
-}catch{return res.status(400).json({error:'Telegram tasdiqlanmadi. Qayta urinib ko‘ring.'})}
+}catch{if(req.query.action==='callback'){res.setHeader('Set-Cookie',cookie('tg_flow','',0));return res.redirect(302,'/?telegram=error')}return res.status(400).json({error:'Telegram tasdiqlanmadi. Qayta urinib ko‘ring.'})}
 }
