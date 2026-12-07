@@ -4,7 +4,8 @@ const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVI
 const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const email=u=>u+'@accounts.yuristim.invalid';
 const norm=u=>String(u??'').replace(/^@/,'').toLowerCase();
-function verifyTelegram(raw){
+export function verifyTelegram(raw){
+ if(typeof raw!=='string'||raw.length>16384||!process.env.TELEGRAM_BOT_TOKEN)throw Error('Telegram tasdiqlanmadi');
  const p=new URLSearchParams(raw), hash=p.get('hash'); p.delete('hash');
  if(!hash||! /^[a-f0-9]{64}$/.test(hash)||new Set(p.keys()).size!==[...p.keys()].length) throw Error('Telegram tasdiqlanmadi');
  const age=Date.now()/1000-Number(p.get('auth_date'));
@@ -13,13 +14,25 @@ function verifyTelegram(raw){
  const key=createHmac('sha256','WebAppData').update(process.env.TELEGRAM_BOT_TOKEN).digest();
  const expected=createHmac('sha256',key).update(data).digest();
  if(!timingSafeEqual(expected,Buffer.from(hash,'hex'))) throw Error('Telegram tasdiqlanmadi');
- const user=JSON.parse(p.get('user')); if(!Number.isSafeInteger(user.id)||user.id<=0) throw Error('Telegram ID xato'); return user;
+ const user=JSON.parse(p.get('user')); if(!Number.isSafeInteger(user.id)||user.id<=0) throw Error('Telegram ID xato'); return {...user,proof:hash};
+}
+async function consumeProof(a,tg){
+ await a.from('telegram_auth_proofs').delete().lt('expires_at',new Date().toISOString());
+ const r=await a.from('telegram_auth_proofs').insert({proof:tg.proof,expires_at:new Date(Date.now()+600000).toISOString()});
+ if(r.error)throw Error('Telegram tasdiqlash ma’lumoti avval ishlatilgan yoki saqlanmadi');
 }
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
+ const allowed=['register','login','telegram_login','refresh','profile','name','link_mini','logout'];
+ if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
+ const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
+ const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
+ const limit=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:b.action==='register'?5:b.action==='login'?15:60,p_seconds:60});
+ if(limit.error)return res.status(503).json({error:'Xizmat vaqtincha mavjud emas'});
+ if(!limit.data)return res.status(429).json({error:'Juda ko‘p urinish. Bir daqiqadan keyin urinib ko‘ring.'});
  if(b.action==='register'||b.action==='login'){
  if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||b.password.length>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
  if(b.action==='register'){
@@ -38,6 +51,7 @@ export default async function handler(req,res){
  const p=await a.from('profiles').select('username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
  if(p.error)throw Error('Profil tekshirilmadi');
  if(!p.data)return res.status(404).json({error:'Avval username va parol orqali hisob yarating yoki kiring va Telegram hisobingizni bog‘lang.'});
+ await consumeProof(a,tg);
  const link=await a.auth.admin.generateLink({type:'magiclink',email:email(p.data.username)});
  if(link.error)throw Error('Kirish tasdiqlanmadi');
  const result=await c.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'email'});
@@ -52,6 +66,7 @@ export default async function handler(req,res){
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
  const {data:{user},error}=await a.auth.getUser(token);
  if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
+ if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');return res.json({ok:true});}
  if(b.action==='profile'){
  const r=await a.from('profiles').select('*').eq('id',user.id).single();if(r.error)throw Error('Profil topilmadi');return res.json(r.data);
  }
@@ -61,6 +76,7 @@ export default async function handler(req,res){
  }
  if(b.action==='link_mini'){
  const tg=verifyTelegram(b.initData);
+ await consumeProof(a,tg);
  const r=await a.from('profiles').update({telegram_id:tg.id,telegram_linked_at:new Date().toISOString()}).eq('id',user.id).is('telegram_id',null).select('id');
  if(r.error||!r.data?.length)throw Error('Telegram bog‘lanmadi yoki avval bog‘langan');return res.json({ok:true});
  }
