@@ -1,0 +1,53 @@
+import {createClient} from '@supabase/supabase-js';
+import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
+const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+const email=u=>u+'@accounts.yuristim.invalid';
+const norm=u=>String(u??'').replace(/^@/,'').toLowerCase();
+function verifyTelegram(raw){
+ const p=new URLSearchParams(raw), hash=p.get('hash'); p.delete('hash');
+ if(!hash||! /^[a-f0-9]{64}$/.test(hash)||new Set(p.keys()).size!==[...p.keys()].length) throw Error('Telegram tasdiqlanmadi');
+ const age=Date.now()/1000-Number(p.get('auth_date'));
+ if(!Number.isFinite(age)||age< -30||age>300) throw Error('Telegram tasdiqlash muddati tugadi');
+ const data=[...p.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
+ const key=createHmac('sha256','WebAppData').update(process.env.TELEGRAM_BOT_TOKEN).digest();
+ const expected=createHmac('sha256',key).update(data).digest();
+ if(!timingSafeEqual(expected,Buffer.from(hash,'hex'))) throw Error('Telegram tasdiqlanmadi');
+ const user=JSON.parse(p.get('user')); if(!Number.isSafeInteger(user.id)||user.id<=0) throw Error('Telegram ID xato'); return user;
+}
+export default async function handler(req,res){
+ res.setHeader('Cache-Control','no-store');
+ if(req.method!=='POST') return res.status(405).end();
+ try{
+ const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
+ if(b.action==='register'||b.action==='login'){
+ if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||b.password.length>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
+ if(b.action==='register'){
+ const {data,error}=await a.auth.admin.createUser({email:email(u),password:b.password,email_confirm:true});
+ if(error) return res.status(400).json({error:'Hisob yaratilmadi'});
+ const r=await a.from('profiles').insert({id:data.user.id,username:u});
+ if(r.error){await a.auth.admin.deleteUser(data.user.id);throw Error('Hisob yaratilmadi');}
+ return res.json({ok:true});
+ }
+ const {data,error}=await c.auth.signInWithPassword({email:email(u),password:b.password});
+ if(error)return res.status(401).json({error:'Username yoki parol xato'});
+ return res.json({session:data.session});
+ }
+ const token=(req.headers.authorization||'').replace(/^Bearer /,'');
+ const {data:{user},error}=await a.auth.getUser(token);
+ if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
+ if(b.action==='profile'){
+ const r=await a.from('profiles').select('*').eq('id',user.id).single();if(r.error)throw Error('Profil topilmadi');return res.json(r.data);
+ }
+ if(b.action==='name'){
+ const name=String(b.name??'').trim();if(!name||name.length>100)throw Error('Ism noto‘g‘ri');
+ const r=await a.from('profiles').update({display_name:name}).eq('id',user.id);if(r.error)throw Error('Ism saqlanmadi');return res.json({ok:true});
+ }
+ if(b.action==='link_mini'){
+ const tg=verifyTelegram(b.initData);
+ const r=await a.from('profiles').update({telegram_id:tg.id,telegram_linked_at:new Date().toISOString()}).eq('id',user.id).is('telegram_id',null).select('id');
+ if(r.error||!r.data?.length)throw Error('Telegram bog‘lanmadi yoki avval bog‘langan');return res.json({ok:true});
+ }
+ return res.status(400).json({error:'Noma’lum amal'});
+ }catch(e){return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
+}
