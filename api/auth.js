@@ -33,6 +33,22 @@ export default async function handler(req,res){
  if(error)return res.status(401).json({error:'Username yoki parol xato'});
  return res.json({session:data.session});
  }
+ if(b.action==='telegram_login'){
+ const tg=verifyTelegram(b.initData);
+ const p=await a.from('profiles').select('username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
+ if(p.error)throw Error('Profil tekshirilmadi');
+ if(!p.data)return res.status(404).json({error:'Avval username va parol orqali hisob yarating yoki kiring va Telegram hisobingizni bog‘lang.'});
+ const link=await a.auth.admin.generateLink({type:'magiclink',email:email(p.data.username)});
+ if(link.error)throw Error('Kirish tasdiqlanmadi');
+ const result=await c.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'email'});
+ if(result.error||!result.data.session)throw Error('Sessiya yaratilmadi');
+ return res.json({session:result.data.session});
+ }
+ if(b.action==='refresh'){
+ const result=await c.auth.refreshSession({refresh_token:b.refresh_token});
+ if(result.error)return res.status(401).json({error:'Qayta kiring'});
+ return res.json({session:result.data.session});
+ }
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
  const {data:{user},error}=await a.auth.getUser(token);
  if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
