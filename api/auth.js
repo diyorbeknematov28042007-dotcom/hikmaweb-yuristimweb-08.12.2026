@@ -6,8 +6,9 @@ const email=u=>u+'@accounts.yuristim.invalid';
 const norm=u=>String(u??'').replace(/^@/,'').toLowerCase();
 export function verifyTelegram(raw){
  if(typeof raw!=='string'||raw.length>16384||!process.env.TELEGRAM_BOT_TOKEN)throw Error('Telegram tasdiqlanmadi');
- const p=new URLSearchParams(raw), hash=p.get('hash'); p.delete('hash');
+ const p=new URLSearchParams(raw); if(new Set(p.keys()).size!==[...p.keys()].length)throw Error('Telegram tasdiqlanmadi'); const hash=p.get('hash'); p.delete('hash');
  if(!hash||! /^[a-f0-9]{64}$/.test(hash)||new Set(p.keys()).size!==[...p.keys()].length) throw Error('Telegram tasdiqlanmadi');
+ if(!/^\d+$/.test(p.get('auth_date')||''))throw Error('Telegram tasdiqlanmadi');
  const age=Date.now()/1000-Number(p.get('auth_date'));
  if(!Number.isFinite(age)||age< -30||age>300) throw Error('Telegram tasdiqlash muddati tugadi');
  const data=[...p.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
@@ -34,7 +35,7 @@ export default async function handler(req,res){
  if(limit.error)return res.status(503).json({error:'Xizmat vaqtincha mavjud emas'});
  if(!limit.data)return res.status(429).json({error:'Juda ko‘p urinish. Bir daqiqadan keyin urinib ko‘ring.'});
  if(b.action==='register'||b.action==='login'){
- if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||b.password.length>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
+ if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||Buffer.byteLength(b.password,'utf8')>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
  if(b.action==='register'){
  const {data,error}=await a.auth.admin.createUser({email:email(u),password:b.password,email_confirm:true});
  if(error) return res.status(400).json({error:'Hisob yaratilmadi'});
@@ -64,6 +65,7 @@ export default async function handler(req,res){
  return res.json({session:result.data.session});
  }
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
+ if(!token)return res.status(401).json({error:'Kirish talab qilinadi'});
  const {data:{user},error}=await a.auth.getUser(token);
  if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
  if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');return res.json({ok:true});}
