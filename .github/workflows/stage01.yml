@@ -1,0 +1,18 @@
+name: Stage 01 checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: node --check api/auth.js && node --check api/telegram.js && node --check app.js && node --check bot/worker.js
+      - run: npm test
+      - run: mkdir -p dist && cp index.html app.js dist/ && test -f dist/index.html && test -f dist/app.js && test ! -e dist/api
