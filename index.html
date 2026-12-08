@@ -1,1 +1,22 @@
-<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yuristim</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>body{font:16px system-ui;background:#f0faf5;color:#101114;margin:0;display:grid;min-height:100dvh;place-items:center}main{box-sizing:border-box;width:min(100%,420px);padding:28px;background:white;border-radius:24px}h1{color:#00865f}button,input{box-sizing:border-box;width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #d5dfda;font:inherit}button{background:#00865f;color:white;cursor:pointer}button.secondary{background:white;color:#005c40}button:disabled{opacity:.5}p{line-height:1.5}#error{color:#a12626}</style><main><h1>Yuristim</h1><div id="screen"></div><p id="error" role="alert"></p></main><script type="module" src="/app.js"></script></html>
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#00865f">
+<meta name="color-scheme" content="light dark">
+<title>Yuristim</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<main id="shell">
+<header><button type="button" id="back" class="back" hidden></button><div class="langs" id="languages"></div></header>
+<section id="screen" class="screen" aria-live="polite"></section>
+<p id="error" class="notice" role="alert"></p>
+<footer>YURISTIM</footer>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
