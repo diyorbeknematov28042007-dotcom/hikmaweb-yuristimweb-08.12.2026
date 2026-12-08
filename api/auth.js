@@ -27,31 +27,38 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','login','telegram_login','refresh','profile','name','link_mini','logout'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
- const limit=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:b.action==='register'?5:b.action==='login'?15:60,p_seconds:60});
+ const limit=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:b.action==='register'?5:b.action==='username_available'?20:b.action==='login'?15:60,p_seconds:60});
  if(limit.error)return res.status(503).json({error:'Xizmat vaqtincha mavjud emas'});
  if(!limit.data)return res.status(429).json({error:'Juda ko‘p urinish. Bir daqiqadan keyin urinib ko‘ring.'});
+ if(b.action==='username_available'){
+ if(!/^[a-z0-9_]{8,64}$/.test(u))return res.status(400).json({code:'invalid_username'});
+ const p=await a.from('profiles').select('id').eq('username',u).maybeSingle();
+ if(p.error)return res.status(503).json({code:'unavailable'});
+ return res.json({available:!p.data});
+ }
  if(b.action==='register'||b.action==='login'){
  if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||Buffer.byteLength(b.password,'utf8')>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
  if(b.action==='register'){
  const {data,error}=await a.auth.admin.createUser({email:email(u),password:b.password,email_confirm:true});
- if(error) return res.status(400).json({error:'Hisob yaratilmadi'});
+ if(error) return res.status(400).json({code:error.code==='email_exists'||error.code==='user_already_exists'?'username_taken':'register_failed',error:'Hisob yaratilmadi'});
  const r=await a.from('profiles').insert({id:data.user.id,username:u});
  if(r.error){await a.auth.admin.deleteUser(data.user.id);throw Error('Hisob yaratilmadi');}
- return res.json({ok:true});
+ const signed=await c.auth.signInWithPassword({email:email(u),password:b.password});
+ return res.json({ok:true,session:signed.data?.session??null});
  }
  const {data,error}=await c.auth.signInWithPassword({email:email(u),password:b.password});
- if(error)return res.status(401).json({error:'Username yoki parol xato'});
+ if(error)return res.status(401).json({code:'invalid_login',error:'Username yoki parol xato'});
  return res.json({session:data.session});
  }
  if(b.action==='telegram_login'){
  const tg=verifyTelegram(b.initData);
  const p=await a.from('profiles').select('username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
  if(p.error)throw Error('Profil tekshirilmadi');
- if(!p.data)return res.status(404).json({error:'Avval username va parol orqali hisob yarating yoki kiring va Telegram hisobingizni bog‘lang.'});
+ if(!p.data)return res.status(404).json({code:'telegram_unlinked',error:'Avval username va parol orqali hisob yarating yoki kiring va Telegram hisobingizni bog‘lang.'});
  await consumeProof(a,tg);
  const link=await a.auth.admin.generateLink({type:'magiclink',email:email(p.data.username)});
  if(link.error)throw Error('Kirish tasdiqlanmadi');
@@ -80,7 +87,7 @@ export default async function handler(req,res){
  const tg=verifyTelegram(b.initData);
  await consumeProof(a,tg);
  const r=await a.from('profiles').update({telegram_id:tg.id,telegram_linked_at:new Date().toISOString()}).eq('id',user.id).is('telegram_id',null).select('id');
- if(r.error||!r.data?.length)throw Error('Telegram bog‘lanmadi yoki avval bog‘langan');return res.json({ok:true});
+ if(r.error||!r.data?.length)return res.status(409).json({code:'telegram_link_failed'});return res.json({ok:true});
  }
  return res.status(400).json({error:'Noma’lum amal'});
  }catch(e){return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
