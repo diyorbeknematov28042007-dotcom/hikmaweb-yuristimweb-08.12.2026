@@ -1,7 +1,7 @@
 {
   "framework": null,
   "installCommand": "npm install",
-  "buildCommand": "mkdir -p dist && cp index.html app.js dist/",
+  "buildCommand": "mkdir -p dist && cp index.html app.js auth-flow.js i18n.js styles.css logo.svg dist/",
   "outputDirectory": "dist",
   "headers": [
     {
