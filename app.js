@@ -135,7 +135,7 @@ function mountSeasonalSnow(){
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
   const key=Math.round(w/25)+':'+Math.round(h/25);
   if(key===sizeKey)return;stop();sizeKey=key;
-  const count=w<400?7:9;
+  const count=w<400?20:26;
   for(let i=0;i<count;i++){
    const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
    const side=i%3===0;
