@@ -114,3 +114,47 @@ function safeArea(){if(!mini)return;const s=tg.safeAreaInset||{},c=tg.contentSaf
 if(mini){try{tg.ready();tg.expand();safeArea();tg.onEvent('safeAreaChanged',safeArea);tg.onEvent('contentSafeAreaChanged',safeArea)}catch{}}
 window.addEventListener('pageshow',e=>{if(e.persisted&&current?.kind==='loading'){busy=false;const retry=current.retry||home;retry();setBusy(false)}});
 boot();
+
+/* Seasonal decoration. Embedded 60px optimization of the Owner's uploaded emerald sticker.
+ * Decorative only; no auth state, network requests or interactive elements. */
+function mountSeasonalSnow(){
+ const shell=document.getElementById('shell');
+ if(!shell||document.getElementById('snow-layer'))return;
+ const style=document.createElement('style');
+ style.textContent='#shell{isolation:isolate}#snow-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;user-select:none}#snow-layer *{pointer-events:none!important}.seasonal-flake{position:absolute;top:0;left:0;width:0.9cm;height:0.9cm;object-fit:contain;opacity:0;will-change:transform,opacity;user-select:none;-webkit-user-drag:none}@media(prefers-reduced-motion:reduce){#snow-layer{display:none!important}}';
+ document.head.appendChild(style);
+ const layer=document.createElement('div');layer.id='snow-layer';layer.setAttribute('aria-hidden','true');shell.prepend(layer);
+ const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+ const source='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA7CAMAAAAQJxn4AAAASFBMVEUAAAD0+PYSlV319fUDZzQKd0Vjr42Uy7Lk5uWw2sfp6+pIm3RnyqKysrIoyY+JuqQxtoN/f39j78kAhzsNwXp/f/+q1NT/AADQNkteAAAAGHRSTlMA+vwM/Pz8+2H7nfz8BPz8/QL9/fwCBgEwV0ABAAAECUlEQVR42p1XCZLiMAzElo/4yAF7/f+n2y05IcDM1oKrBkhsWXKr1fJcLv8YIjJfPhxyfLw/5svk3HSZP/MLW1rLJ7biXErOyQfWcqmuhFBc/SMfBe0xPggcSULQflkCAp9F3k0SHIfeA1y/lzDEXAF0DhgZP+obkSvQHD7QMYf8T7pxVlGwsofL7PlZ8EHXmLp+a6SG+hvG3fvmVho377url31OZnnC73iSOplnpDh42KUtMNn0PE/TTpizOSawHeZkEFIYbIiBiQ6x4MwDBw1efp/dGYt15KzWBDsFv8A2EW61LdnVqqvqwdmxaSnMCgLF3NgoekVMl1fCd/hw+8EV3Ii00EmzFUVXdGJ1PCpXnY8hKvzzPerofy4hMtZQdGF2qQDttWw4vvoPoTH1hOFOeCu+4G8836qcyliCDaJn4HTJg0dM9xBvyvfToSt9MTlbMmM4wD4DMK8+i48pIWhlXT0Yd2Vquo+RMS3qpfB8OWxbXLlv3+Gjh9CJ1/UlVww+eZhiLR8tXvzsBQ/YvxmSD4UChlhyvI7EMGkcYxqbIuINIJSR5keKibPIMYhnZOSFnlkWbkSMST3Bo6wRMiAMNBBXDrFvjRZRAXcWcSKMyDE2qy/GpSlLjtgbwY5+C82es8UffHkxloNWyExsxoXb5m9R3SOowc3yKg3XXTxcLjq/MkC/bERJAypaMwPr64vkTRSuRhEwWi8LrfmpBLeZOk1fyCHBn5hoDdD/8Kfxw+thoKZuelSCw7PQc/KW2mxKYGqgb1STHJXm2bNY/Y9jcylB+umVsaSoy8d0fepeswpQMrhJcuWE/kV++4Z3950fJVBJwjVZtT4uTJfqA6xb0FRZnrGoPHUvETJMyy3rAq17M/ZDARJoRBUJ+dlYyyrROhqLjdtIMb6oA2HUo4Inj0U14ELNdnhNYRSTv1cVTrF4i13F+eHIJBGPzTTn/lDPcN3RORS4l3q2ZqwRB9NQk9k86sGKYiUmkeinM952g0Cx431WDSNm5AmKO/YhgGhAK4sK5u5eV1pSzd86VXdV6e0UwF0ayMyu0rtyh9tCjh9di33Nj3iSKnuGglC3Y8ylUQTK3kySwl5Ouo2O0Zr1ihROPWUA9tAxOhy3e6qvIqf1dDJorhLSjl5VzvseesCqqGOFJWLSnKuIIHK+EpOavUue9EBGdVxO/bkpWWO03Gmxj/48P91ncVf4pXUq1v0rqxd58zGj6ZDNcsw93wwOLZERQSVwmZkuxDoxr8OhfH+jk3k2z9rp06CbZeY6f3Mb+voeRrLu4L5zi5umcffkzbXKe/dHu3tuy/t3z73Cg94g6pu33kE7KFN+lrt3busf/pMxm7zUj/45smNXuV4vn1gbDf/h+C+SgiC96mYmcwAAAABJRU5ErkJggg==';
+ let animations=[];
+ let sizeKey='';
+ const range=(a,b)=>a+Math.random()*(b-a);
+ function stop(){animations.forEach(a=>a.cancel());animations=[];layer.replaceChildren();sizeKey=''}
+ function refresh(){
+  if(motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
+  const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
+  const key=Math.round(w/25)+':'+Math.round(h/25);
+  if(key===sizeKey)return;stop();sizeKey=key;
+  const count=w<400?7:9;
+  for(let i=0;i<count;i++){
+   const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
+   const side=i%3===0;
+   const x0=side?-36:range(-24,w*.45),y0=side?range(0,h*.38):-38;
+   const x1=range(w*.62,w+38),y1=h+38;
+   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.30,.55);
+   const frames=Array.from({length:9},(_,j)=>{
+    const p=j/8,x=x0+(x1-x0)*p+Math.sin(p*Math.PI*4+i)*sway,y=y0+(y1-y0)*p;
+    return {offset:p,transform:'translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) rotate('+(angle+spin*p).toFixed(1)+'deg)',opacity:j===0||j===8?0:alpha};
+   });
+   const duration=range(13000,21000);
+   const animation=img.animate(frames,{duration,delay:-duration*i/count,iterations:Infinity,easing:'linear'});
+   animations.push(animation);
+  }
+  if(document.hidden)animations.forEach(a=>a.pause());
+ }
+ refresh();
+ if(typeof ResizeObserver==='function'){new ResizeObserver(refresh).observe(layer)}else window.addEventListener('resize',refresh);
+ motion.addEventListener?.('change',refresh);
+ document.addEventListener('visibilitychange',()=>{animations.forEach(a=>document.hidden?a.pause():a.play())});
+}
+mountSeasonalSnow();
