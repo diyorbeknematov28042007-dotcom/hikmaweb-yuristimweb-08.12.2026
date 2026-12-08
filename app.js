@@ -135,19 +135,19 @@ function mountSeasonalSnow(){
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
   const key=Math.round(w/25)+':'+Math.round(h/25);
   if(key===sizeKey)return;stop();sizeKey=key;
-  const count=w<400?20:26;
+  const count=Math.min(78,Math.max(48,Math.round(w*h/5300)));
   for(let i=0;i<count;i++){
    const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
-   const side=i%3===0;
-   const x0=side?-36:range(-24,w*.45),y0=side?range(0,h*.38):-38;
-   const x1=range(w*.62,w+38),y1=h+38;
-   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.30,.55);
+   const side=i%4===0;
+   const x0=side?-38:range(-w*.42,w*.96),y0=side?range(0,h*.7):-38;
+   const x1=x0+range(w*.28,w*.65),y1=h+38;
+   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.42,.76);
    const frames=Array.from({length:9},(_,j)=>{
     const p=j/8,x=x0+(x1-x0)*p+Math.sin(p*Math.PI*4+i)*sway,y=y0+(y1-y0)*p;
     return {offset:p,transform:'translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) rotate('+(angle+spin*p).toFixed(1)+'deg)',opacity:j===0||j===8?0:alpha};
    });
    const duration=range(13000,21000);
-   const animation=img.animate(frames,{duration,delay:-duration*i/count,iterations:Infinity,easing:'linear'});
+   const animation=img.animate(frames,{duration,delay:-duration*((i*.61803398875)%1),iterations:Infinity,easing:'linear'});
    animations.push(animation);
   }
   if(document.hidden)animations.forEach(a=>a.pause());
