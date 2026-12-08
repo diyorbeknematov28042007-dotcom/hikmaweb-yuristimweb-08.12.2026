@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s),screen=$('#screen'),notice=$('#error'),back
 const tg=window.Telegram?.WebApp,mini=Boolean(tg?.initData);
 const store={get(k){try{return sessionStorage.getItem(k)}catch{return null}},set(k,v){try{if(v==null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch{}}};
 let lang='uz';try{const saved=localStorage.getItem('yuristim.language');if(languages.includes(saved))lang=saved;else if(mini){const hinted=tg.initDataUnsafe?.user?.language_code?.slice(0,2);if(languages.includes(hinted))lang=hinted}}catch{}
-let session=null,busy=false,current=null,backAction=null,errorState=null,rendering=false,activeController=null,usernameTimer=null,checkSeq=0;
+let session=null,busy=false,current=null,backAction=null,errorState=null,rendering=false,activeController=null,usernameTimer=null,checkSeq=0,navigationTimer=null;
 let pendingOwner=store.get('yuristim.onboarding');
 const setPending=v=>{pendingOwner=v?(session?.user?.id||null):null;store.set('yuristim.onboarding',pendingOwner)};
 const t=k=>words[lang][k]||words.uz[k]||k;
@@ -29,11 +29,11 @@ function redrawHeader(){document.documentElement.lang=lang;languageBox.innerHTML
 function setBusy(v){busy=v;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;setError(null);setBusy(true);try{await fn()}catch(err){if(current?.kind==='loading'&&current.retry){const recovery=current.retry;recovery()}setError(err?.key||'failed',err?.suffix||'')}finally{setBusy(false)}}}
 function fail(key,suffix){const e=new Error(key);e.key=key;e.suffix=suffix;return e}
-function button(id,key,type='primary',symbol=''){return '<button type="button" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
+function button(id,key,type='primary',symbol=''){return '<button type="'+(id==='submit'?'submit':'button')+'" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
 function heading(title,subtitle,step=0){return (step?'<p class="step">'+t('step')+' '+step+' / 4</p><div class="steps" aria-hidden="true">'+[1,2,3,4].map(i=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+'</div>':'')+'<div class="heading"><h2>'+escape(t(title))+'</h2>'+(subtitle?'<p>'+escape(t(subtitle))+'</p>':'')+'</div>'}
 function field(id,key,type='text',hint=''){return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap">'+icon(type==='password'?'lock':id==='username'?'at':'user')+'<input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(hint?'<p class="hint" id="'+id+'Hint">'+escape(t(hint))+'</p>':'')+'</div>'}
 function render(kind,html,handlers={},previous=null,retry=null){
- clearTimeout(usernameTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'||kind==='success'?'center':'');
+ clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'||kind==='success'?'center':'');
  screen.innerHTML=html;redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
  screen.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('submit')?.click()});
@@ -79,6 +79,7 @@ async function beginTelegram(link){
  if(mini){if(link){await api('link_mini',{initData:tg.initData})}else{save((await api('telegram_login',{initData:tg.initData})).session)}await loadProfile(recovery);return}
  if(link){if(!session)throw fail('expired');if(session.expires_at<=Date.now()/1000+30)save((await api('refresh',{refresh_token:session.refresh_token})).session);const d=await request('/api/telegram?action=link',{method:'POST',headers:{Authorization:'Bearer '+session.access_token}},'tgFailed');const url=new URL(d.url);if(url.origin!=='https://oauth.telegram.org')throw fail('tgFailed');location.assign(url.href)}
  else location.assign('/api/telegram?action=start');
+ navigationTimer=setTimeout(()=>{if(current?.kind==='loading'){recovery();setError('timeout');setBusy(false)}},25000);
 }
 async function loadProfile(retry=home){loading(false,retry);const p=await api('profile');const step=nextProfileStep(p,pendingOwner===p.id);
  if(step==='protect'){protect();return}
