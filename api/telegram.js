@@ -8,8 +8,9 @@ const cookie=(name,value,age)=>name+'='+value+'; Path=/; HttpOnly; Secure; SameS
 const read=(req,name)=>String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
 export default async function handler(req,res){
 res.setHeader('Cache-Control','no-store');
+let stage='configuration';
 try{
-const id=process.env.TELEGRAM_OIDC_CLIENT_ID,secret=process.env.TELEGRAM_OIDC_CLIENT_SECRET,base=new URL(process.env.APP_URL).origin,redirect=base+'/api/telegram?action=callback';
+const id=process.env.TELEGRAM_OIDC_CLIENT_ID?.trim(),secret=process.env.TELEGRAM_OIDC_CLIENT_SECRET?.trim(),base=new URL(process.env.APP_URL).origin,redirect=base+'/api/telegram?action=callback';
 if(!id||!secret)throw Error();
 const a=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}}),c=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false}});
 const action=req.query.action;
@@ -27,20 +28,30 @@ const url='https://oauth.telegram.org/auth?'+new URLSearchParams({client_id:id,r
 return action==='link'?res.json({url}):res.redirect(302,url);
 }
 if(action==='callback'){
-const flow=unseal(read(req,'tg_flow'));if(flow.state!==req.query.state||typeof req.query.code!=='string')throw Error();
+stage='callback_cookie';
+const flow=unseal(read(req,'tg_flow'));
+stage='callback_state';if(flow.state!==req.query.state||typeof req.query.code!=='string')throw Error();
 res.setHeader('Set-Cookie',cookie('tg_flow','',0));
+stage='token_exchange';
 const token=await fetch('https://oauth.telegram.org/token',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(id+':'+secret).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:req.query.code,redirect_uri:redirect,client_id:id,code_verifier:flow.verifier})});
-if(!token.ok)throw Error();const {id_token}=await token.json();const [h,p,s]=id_token.split('.');const header=JSON.parse(Buffer.from(h,'base64url')),claims=JSON.parse(Buffer.from(p,'base64url'));
+if(!token.ok){console.warn('Telegram OIDC token exchange rejected',{status:token.status});throw Error()}
+stage='token_format';const {id_token}=await token.json();const [h,p,s]=id_token.split('.');const header=JSON.parse(Buffer.from(h,'base64url')),claims=JSON.parse(Buffer.from(p,'base64url'));
+stage='jwks';
 const keys=await fetch('https://oauth.telegram.org/.well-known/jwks.json').then(x=>x.json());const key=keys.keys.find(k=>k.kid===header.kid&&k.kty==='RSA');
+stage='signature';
 if(header.alg!=='RS256'||!key||!verify('RSA-SHA256',Buffer.from(h+'.'+p),createPublicKey({key,format:'jwk'}),Buffer.from(s,'base64url')))throw Error();
-if(claims.iss!=='https://oauth.telegram.org'||String(claims.aud)!==id||!Number.isFinite(claims.exp)||claims.exp<=Date.now()/1000||!Number.isSafeInteger(claims.id)||claims.id<=0)throw Error();
-if(flow.uid){const q=await a.from('profiles').update({telegram_id:claims.id,telegram_linked_at:new Date().toISOString()}).eq('id',flow.uid).is('telegram_id',null).select('id');if(q.error||!q.data.length)throw Error();return res.redirect(302,base+'/?telegram=linked')}
-const q=await a.from('profiles').select('username').eq('telegram_id',claims.id).maybeSingle();if(q.error||!q.data)return res.redirect(302,base+'/?telegram=unlinked');
-const l=await a.auth.admin.generateLink({type:'magiclink',email:q.data.username+'@accounts.yuristim.invalid'});if(l.error)throw Error();
+stage='issuer';if(claims.iss!=='https://oauth.telegram.org')throw Error();
+stage='audience';const audiences=Array.isArray(claims.aud)?claims.aud:[claims.aud];if(!audiences.some(v=>String(v)===id)||(audiences.length>1&&String(claims.azp)!==id))throw Error();
+stage='expiry';if(!Number.isFinite(claims.exp)||claims.exp<=Date.now()/1000)throw Error();
+stage='telegram_id';const telegramId=typeof claims.id==='string'&&/^\d+$/.test(claims.id)?Number(claims.id):claims.id;
+if(!Number.isSafeInteger(telegramId)||telegramId<=0)throw Error();
+if(flow.uid){stage='link_profile';const q=await a.from('profiles').update({telegram_id:telegramId,telegram_linked_at:new Date().toISOString()}).eq('id',flow.uid).is('telegram_id',null).select('id');if(q.error)throw Error();if(!q.data.length){const existing=await a.from('profiles').select('telegram_id').eq('id',flow.uid).single();if(existing.error||String(existing.data.telegram_id)!==String(telegramId))throw Error()}return res.redirect(302,base+'/?telegram=linked')}
+stage='lookup_profile';const q=await a.from('profiles').select('username').eq('telegram_id',telegramId).maybeSingle();if(q.error)throw Error();if(!q.data)return res.redirect(302,base+'/?telegram=unlinked');
+stage='session_issue';const l=await a.auth.admin.generateLink({type:'magiclink',email:q.data.username+'@accounts.yuristim.invalid'});if(l.error)throw Error();
 res.setHeader('Set-Cookie',[cookie('tg_flow','',0),cookie('tg_exchange',seal({hash:l.data.properties.hashed_token,exp:Date.now()+60000}),60)]);
 return res.redirect(302,base+'/?telegram=success');
 }
-if(action==='exchange'&&req.method==='POST'){const x=unseal(read(req,'tg_exchange'));res.setHeader('Set-Cookie',cookie('tg_exchange','',0));const q=await c.auth.verifyOtp({token_hash:x.hash,type:'email'});if(q.error||!q.data.session)throw Error();return res.json({session:q.data.session})}
+if(action==='exchange'&&req.method==='POST'){stage='session_exchange';const x=unseal(read(req,'tg_exchange'));res.setHeader('Set-Cookie',cookie('tg_exchange','',0));const q=await c.auth.verifyOtp({token_hash:x.hash,type:'email'});if(q.error||!q.data.session)throw Error();return res.json({session:q.data.session})}
 return res.status(400).json({error:'Noma’lum amal'});
-}catch{if(req.query.action==='callback'){res.setHeader('Set-Cookie',cookie('tg_flow','',0));return res.redirect(302,'/?telegram=error')}return res.status(400).json({error:'Telegram tasdiqlanmadi. Qayta urinib ko‘ring.'})}
+}catch{console.warn('Telegram OIDC failed',{stage});if(req.query.action==='callback'){res.setHeader('Set-Cookie',cookie('tg_flow','',0));return res.redirect(302,'/?telegram=error&reason='+encodeURIComponent(stage))}return res.status(400).json({error:'Telegram tasdiqlanmadi. Qayta urinib ko‘ring.'})}
 }
