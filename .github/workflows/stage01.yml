@@ -13,6 +13,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts
-      - run: node --check api/bot.js && node --check api/auth.js && node --check api/telegram.js && node --check app.js && node --check bot/worker.js
+      - run: node --check api/bot.js && node --check api/auth.js && node --check api/telegram.js && node --check app.js && node --check auth-flow.js && node --check i18n.js && node --check bot/worker.js
       - run: npm test
-      - run: mkdir -p dist && cp index.html app.js dist/ && test -f dist/index.html && test -f dist/app.js && test ! -e dist/api
+      - run: mkdir -p dist && cp index.html app.js auth-flow.js i18n.js styles.css logo.svg dist/ && test -f dist/index.html && test -f dist/app.js && test -f dist/logo.svg && test -f dist/styles.css && test -f dist/auth-flow.js && test -f dist/i18n.js && test ! -e dist/api
