@@ -34,3 +34,5 @@ form{gap:10px}
 footer{position:absolute;left:0;right:0;bottom:calc(max(var(--safe-bottom),var(--tg-bottom,0px)) + 12px);pointer-events:none;padding:0;user-select:none}
 @media(max-height:600px){.screen.home{padding-top:10px;gap:14px}.logo{width:72px;height:72px}.brand h1{font-size:28px}.screen{padding-top:10px}.heading h2{font-size:23px}}
 @media(max-width:350px){#shell{padding-inline:16px}.screen{gap:10px}.heading h2{font-size:23px}.langs button{min-width:36px}}
+
+html,body{height:100%;overflow:hidden}.langs button{min-height:44px;min-width:44px}.screen:focus-within{scroll-padding-block:14px} 
