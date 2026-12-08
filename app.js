@@ -37,6 +37,7 @@ function render(kind,html,handlers={},previous=null,retry=null){
  screen.innerHTML=html;redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
  screen.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('submit')?.click()});
+ screen.scrollTop=0;
  window.scrollTo(0,0);
 }
 function restoreScreen(kind){switch(kind){case'home':return home();case'login':return credentials(false);case'register':return credentials(true);case'protect':return protect();case'guide-link':return guide(true);case'guide-login':return guide(false);case'name':return nameScreen();case'success':return success();case'welcome':return welcome();default:return home()}}
@@ -102,6 +103,13 @@ async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'nul
  if(session){await loadProfile(()=>credentials(false));return}
  home();
  }catch(e){if(e.key==='expired')save(null);const retry=current?.retry;if(retry)retry();else credentials(false);setError(e.key||'failed',e.suffix||'')}finally{setBusy(false)}}
+function syncAuthViewport(){
+ const height=window.visualViewport?.height||window.innerHeight;
+ if(Number.isFinite(height)&&height>0)document.documentElement.style.setProperty('--auth-viewport',Math.floor(height)+'px');
+}
+syncAuthViewport();
+window.addEventListener('resize',syncAuthViewport);
+window.visualViewport?.addEventListener('resize',syncAuthViewport);
 function safeArea(){if(!mini)return;const s=tg.safeAreaInset||{},c=tg.contentSafeAreaInset||{};document.documentElement.style.setProperty('--tg-top',(Math.max(0,Number(s.top)||0)+Math.max(0,Number(c.top)||0))+'px');document.documentElement.style.setProperty('--tg-bottom',(Math.max(0,Number(s.bottom)||0)+Math.max(0,Number(c.bottom)||0))+'px')}
 if(mini){try{tg.ready();tg.expand();safeArea();tg.onEvent('safeAreaChanged',safeArea);tg.onEvent('contentSafeAreaChanged',safeArea)}catch{}}
 window.addEventListener('pageshow',e=>{if(e.persisted&&current?.kind==='loading'){busy=false;const retry=current.retry||home;retry();setBusy(false)}});
