@@ -3,14 +3,15 @@ import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
 const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const email=u=>u+'@accounts.yuristim.invalid';
-const norm=u=>String(u??'').replace(/^@/,'').toLowerCase();
+const norm=u=>String(u??'').trim().replace(/^@/,'').toLowerCase();
+function proofError(code){return Object.assign(new Error(code),{code})}
 export function verifyTelegram(raw){
  if(typeof raw!=='string'||raw.length>16384||!process.env.TELEGRAM_BOT_TOKEN)throw Error('Telegram tasdiqlanmadi');
  const p=new URLSearchParams(raw); if(new Set(p.keys()).size!==[...p.keys()].length)throw Error('Telegram tasdiqlanmadi'); const hash=p.get('hash'); p.delete('hash');
  if(!hash||! /^[a-f0-9]{64}$/.test(hash)||new Set(p.keys()).size!==[...p.keys()].length) throw Error('Telegram tasdiqlanmadi');
  if(!/^\d+$/.test(p.get('auth_date')||''))throw Error('Telegram tasdiqlanmadi');
  const age=Date.now()/1000-Number(p.get('auth_date'));
- if(!Number.isFinite(age)||age< -30||age>300) throw Error('Telegram tasdiqlash muddati tugadi');
+ if(!Number.isFinite(age)||age< -30||age>300) throw proofError('telegram_proof_expired');
  const data=[...p.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
  const key=createHmac('sha256','WebAppData').update(process.env.TELEGRAM_BOT_TOKEN).digest();
  const expected=createHmac('sha256',key).update(data).digest();
@@ -20,7 +21,7 @@ export function verifyTelegram(raw){
 async function consumeProof(a,tg){
  await a.from('telegram_auth_proofs').delete().lt('expires_at',new Date().toISOString());
  const r=await a.from('telegram_auth_proofs').insert({proof:tg.proof,expires_at:new Date(Date.now()+600000).toISOString()});
- if(r.error)throw Error('Telegram tasdiqlash ma’lumoti avval ishlatilgan yoki saqlanmadi');
+ if(r.error){if(r.error.code==='23505')throw proofError('telegram_proof_used');throw Error('Telegram proof storage failed')}
 }
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
@@ -90,5 +91,5 @@ export default async function handler(req,res){
  if(r.error||!r.data?.length)return res.status(409).json({code:'telegram_link_failed'});return res.json({ok:true});
  }
  return res.status(400).json({error:'Noma’lum amal'});
- }catch(e){return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
+ }catch(e){if(e.code==='telegram_proof_expired'||e.code==='telegram_proof_used')return res.status(409).json({code:e.code});return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
 }
