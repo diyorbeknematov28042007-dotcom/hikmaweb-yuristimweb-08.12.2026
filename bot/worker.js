@@ -1,11 +1,38 @@
+const messages={
+ uz:{welcome:'Assalomu alaykum! Yuristim AI bilan huquqiy savollaringizni muhokama qiling. Bot faqat Muloqot rejimida ishlaydi.',register:'Yuristimga xush kelibsiz! Savol yuborish uchun avval hisobingizni yarating va Telegramni bog‘lang.',open:'Yuristimni ochish',login:'Kirish yoki ro‘yxatdan o‘tish',new:'Yangi suhbat',chat:'Yuristim AI',lawyer:'Yurist topish',research:'Yuridik izlanish',services:'Interaktiv xizmatlar',work:'Ish rejimi',ask:'Huquqiy savolingizni yozing.',fresh:'Yangi suhbat boshlandi.',redirect:'Ushbu xizmat veb-sayt yoki Mini App orqali ishlaydi. Maxsus sahifa keyin ulanadi.',disabled:'AI xizmati hali faollashtirilmagan.',credits:'Kredit balansingiz yetarli emas.',busy:'Oldingi so‘rov hali yakunlanmagan.',error:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',balance:'Kredit balansi'},
+ ru:{welcome:'Здравствуйте! Задавайте юридические вопросы Yuristim AI. Бот работает только в режиме общения.',register:'Добро пожаловать! Сначала создайте аккаунт и привяжите Telegram.',open:'Открыть Yuristim',login:'Войти или зарегистрироваться',new:'Новый чат',chat:'Yuristim AI',lawyer:'Найти юриста',research:'Юридический поиск',services:'Интерактивные услуги',work:'Рабочий режим',ask:'Напишите юридический вопрос.',fresh:'Новый чат начат.',redirect:'Этот сервис работает в веб-сайте или Mini App. Отдельная страница будет подключена позднее.',disabled:'AI пока не активирован.',credits:'Недостаточно кредитов.',busy:'Предыдущий запрос ещё выполняется.',error:'Не удалось выполнить запрос. Попробуйте снова.',balance:'Баланс кредитов'},
+ en:{welcome:'Hello! Ask Yuristim AI your legal questions. This bot uses Conversation mode only.',register:'Welcome! Create an account and link Telegram before asking questions.',open:'Open Yuristim',login:'Sign in or register',new:'New chat',chat:'Yuristim AI',lawyer:'Find a lawyer',research:'Legal research',services:'Interactive services',work:'Work mode',ask:'Write your legal question.',fresh:'New conversation started.',redirect:'This service runs on the website or Mini App. Its dedicated page will be linked later.',disabled:'AI is not activated yet.',credits:'Insufficient credits.',busy:'Your previous request is still running.',error:'Could not complete the request. Try again.',balance:'Credit balance'}
+};
+export const botLanguage=code=>messages[code?.slice(0,2)]?code.slice(0,2):'uz';
+export function splitText(s,max=3800){const chunks=[];let rest=String(s);while(rest.length>max){let i=rest.lastIndexOf('\n',max);if(i<max/2)i=max;if(/[\uD800-\uDBFF]/.test(rest[i-1]))i--;chunks.push(rest.slice(0,i));rest=rest.slice(i)}if(rest)chunks.push(rest);return chunks}
+async function telegram(env,method,data){const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return r.ok}
+async function backend(env,path,data){const r=await fetch(new URL(path,env.APP_URL),{method:'POST',headers:{'Content-Type':'application/json','X-Bot-Secret':env.TELEGRAM_WEBHOOK_SECRET},body:JSON.stringify(data)});return {ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))}}
+const menu=(t,url)=>({inline_keyboard:[[{text:'💬 '+t.chat,callback_data:'ai'},{text:'➕ '+t.new,callback_data:'new'}],[{text:'⚖️ '+t.lawyer,callback_data:'lawyer'}],[{text:'🔎 '+t.research,callback_data:'research'},{text:'📋 '+t.services,callback_data:'services'}],[{text:'✦ '+t.work,callback_data:'work'}],[{text:t.open,web_app:{url}}]]});
 export default {async fetch(request,env){
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
- const update=await request.json(), m=update.message;
- if(m?.chat?.type==='private'&&/^\/start(?:\s|$)/.test(m.text||'')){
- let registered=false;
- try{const lookup=await fetch(new URL('/api/bot',env.APP_URL),{method:'POST',headers:{'Content-Type':'application/json','X-Bot-Secret':env.TELEGRAM_WEBHOOK_SECRET},body:JSON.stringify({telegram_id:m.from.id})});if(lookup.ok)registered=(await lookup.json()).registered===true}catch{}
- const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:m.chat.id,text:registered?'Yuristimga xush kelibsiz! Hisobingizga Telegram orqali kiring.':'Yuristimga xush kelibsiz! Hisobingizga kiring yoki ro‘yxatdan o‘ting.',reply_markup:{inline_keyboard:[[{text:registered?'Yuristimni ochish':'Kirish yoki ro‘yxatdan o‘tish',web_app:{url:env.APP_URL}}]]}})});
- if(!r.ok)return new Response('Telegram error',{status:502});
- }return new Response('OK');
+ let update;try{update=await request.json()}catch{return new Response('Bad request',{status:400})}
+ const callback=update.callback_query,m=callback?.message||update.message,from=callback?.from||m?.from;
+ if(m?.chat?.type!=='private'||!Number.isSafeInteger(from?.id))return new Response('OK');
+ const lang=botLanguage(from.language_code),t=messages[lang],chat_id=m.chat.id;
+ const reply=(text,reply_markup)=>telegram(env,'sendMessage',{chat_id,text,...(reply_markup?{reply_markup}:{})});
+ const input=m.text||'',command=input.split(/\s+/)[0].split('@')[0],action=callback?.data;
+ if(callback)await telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
+ try{
+ const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
+ if(!lookup.ok){await reply(t.error);return new Response('OK')}
+ if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(command==='/start'||command==='/menu'){if(env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(t.welcome,menu(t,env.APP_URL));return new Response('OK')}
+ if(action==='ai'){await reply(t.ask);return new Response('OK')}
+ if(['lawyer','research','services','work'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:t.error);return new Response('OK')}
+ if(command==='/balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
+ if(!input||input.startsWith('/')){await reply(t.ask,menu(t,env.APP_URL));return new Response('OK')}
+ await telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
+ const q=await backend(env,'/api/chat',{action:'bot_message',telegram_id:from.id,update_id:update.update_id,mode:'chat',lang,text:input});
+ if(q.data.duplicate)return new Response('OK');
+ if(!q.ok){const e={provider_unconfigured:t.disabled,insufficient_credits:t.credits,request_in_progress:t.busy};await reply(e[q.data.code]||t.error);return new Response('OK')}
+ for(const part of splitText(q.data.text||t.error))await reply(part);
+ return new Response('OK');
+ }catch{await reply(t.error).catch(()=>false);return new Response('OK')}
 }};
