@@ -47,7 +47,17 @@ export async function* providerStream(config,messages,prompt,signal,fetcher=fetc
   if(!process.env.OPENAI_API_KEY)throw new GatewayError('provider_unconfigured',503);
   response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model,instructions:prompt,input:messages.map(m=>({role:m.role,content:m.content})),stream:true,store:false,max_output_tokens:config.max_output_tokens,truncation:'disabled'}),signal});
  }else throw new GatewayError('provider_unconfigured',503);
- if(!response.ok){await response.body?.cancel();throw new GatewayError(response.status===429?'provider_rate':'provider_failed',502)}
+ if(!response.ok){
+  const status=response.status,after=response.headers.get('retry-after');
+  const raw=await response.text().catch(()=>'');let detail={};try{detail=JSON.parse(raw)}catch{}
+  const quota=String(detail.error?.code||detail.error?.status||'').toLowerCase();
+  const hardQuota=['insufficient_quota','billing_hard_limit_reached','billing_not_active'].includes(quota);
+  const e=new GatewayError(hardQuota?'provider_billing':status===429?'provider_rate':status===503||status===502||status===504?'provider_unavailable':status===401||status===403?'provider_credentials':'provider_failed',hardQuota?503:status===429?429:502);
+  const ms=after===null?0:/^\d+(\.\d+)?$/.test(after.trim())?Number(after)*1000:Date.parse(after)-Date.now();
+  e.retryAfterMs=Number.isFinite(ms)?Math.min(3600000,Math.max(0,Math.ceil(ms))):0;
+  e.retryable=status===429&&!hardQuota;
+  throw e;
+ }
  for await(const event of parseSSE(response.body)){
   if(config.provider==='gemini'){
    if(event.error)throw new GatewayError('provider_failed',502);
