@@ -78,7 +78,8 @@ export async function runGeneration(a,user,body,platform,emit,signal){
    if(event.type==='delta'){if(output.length+event.text.length>110000)throw new GatewayError('output_limit',502);output+=event.text;emit(event)}
   }
   if(!terminal||!usage||!output.trim())throw new GatewayError('provider_incomplete',502);
-  if(sources.length){const labels={uz:'Tekshirilgan manbalar',ru:'Проверенные источники',en:'Verified references'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
+  if(sources.length){const labels={uz:'Mavzuga oid tekshirilgan ma’lumotnomalar (javobni mustaqil tekshiring)',ru:'Проверенные материалы по теме (проверьте выводы самостоятельно)',en:'Verified reference material on this topic (verify the conclusions independently)'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
+  if(!sources.length){const notes={uz:'Eslatma: ushbu javobdagi aniq qonun normalari rasmiy manbadan tekshirilmagan. Amaldagi tahrirni https://lex.uz/ orqali tekshiring.',ru:'Примечание: конкретные нормы в этом ответе не проверены по официальному источнику. Проверьте действующую редакцию на https://lex.uz/',en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/'};const tail='\n\n'+(notes[body.lang]||notes.uz);output+=tail;emit({type:'delta',text:tail})}
   const cost=calculateCost(config,usage.input,usage.output);
   const done=await finish('completed',cost.credits>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
  }catch(e){
