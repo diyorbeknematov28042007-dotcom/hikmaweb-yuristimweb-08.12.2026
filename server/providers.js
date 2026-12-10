@@ -2,12 +2,15 @@
 export class GatewayError extends Error {constructor(code,status=400){super(code);this.code=code;this.status=status}}
 export const modes=['chat','work'];
 export const validMode=(mode,platform)=>modes.includes(mode)&&(platform!=='bot'||mode==='chat');
-export function calculateCost(config,input,output){
- if(!Number.isSafeInteger(input)||input<0||!Number.isSafeInteger(output)||output<0)throw new GatewayError('invalid_usage',502);
+export function calculateCost(config,input,output,cached=0){
+ if(![input,output,cached].every(x=>Number.isSafeInteger(x)&&x>=0)||cached>input)throw new GatewayError('invalid_usage',502);
  const a=Number(config.input_usd_per_million),b=Number(config.output_usd_per_million),fx=Number(config.usd_uzs);
- if(![a,b,fx].every(x=>Number.isFinite(x)&&x>0))throw new GatewayError('pricing_unconfigured',503);
- const usd=(input*a+output*b)/1e6;
- const credits=Math.ceil(usd*fx*4);
+ const c=config.cached_input_usd_per_million==null?a:Number(config.cached_input_usd_per_million);
+ if(![a,b,fx].every(x=>Number.isFinite(x)&&x>0&&x<1e8)||!Number.isFinite(c)||c<0||c>a)throw new GatewayError('pricing_unconfigured',503);
+ const scaled=(n,d)=>BigInt(n.toFixed(d).replace('.',''));
+ const total=BigInt(input-cached)*scaled(a,8)+BigInt(cached)*scaled(c,8)+BigInt(output)*scaled(b,8);
+ const usd=Number(total)/1e14,divisor=10n**20n,numerator=total*scaled(fx,6)*4n;
+ const credits=Number((numerator+divisor-1n)/divisor);
  if(!Number.isFinite(usd)||!Number.isSafeInteger(credits))throw new GatewayError('pricing_unconfigured',503);
  return {usd,credits};
 }
@@ -49,12 +52,12 @@ export async function* providerStream(config,messages,prompt,signal,fetcher=fetc
   if(config.provider==='gemini'){
    if(event.error)throw new GatewayError('provider_failed',502);
    for(const part of event.candidates?.[0]?.content?.parts||[])if(typeof part.text==='string'&&!part.thought)yield {type:'delta',text:part.text};
-   const u=event.usageMetadata;if(u&&Number.isInteger(u.promptTokenCount))yield {type:'usage',input:u.promptTokenCount+(u.toolUsePromptTokenCount||0),output:(u.candidatesTokenCount||0)+(u.thoughtsTokenCount||0)};
+   const u=event.usageMetadata;if(u&&Number.isInteger(u.promptTokenCount))yield {type:'usage',input:u.promptTokenCount+(u.toolUsePromptTokenCount||0),output:(u.candidatesTokenCount||0)+(u.thoughtsTokenCount||0),...(u.cachedContentTokenCount?{cached:u.cachedContentTokenCount}:{})};
    const finish=event.candidates?.[0]?.finishReason;if(finish){if(!['STOP','MAX_TOKENS'].includes(finish))throw new GatewayError('provider_blocked',502);yield {type:'terminal'}}
   }else{
    if(event.type==='response.output_text.delta'&&typeof event.delta==='string')yield {type:'delta',text:event.delta};
    if(event.type==='response.completed'||event.type==='response.incomplete'){
-    const u=event.response?.usage;if(u)yield {type:'usage',input:u.input_tokens,output:u.output_tokens};yield {type:'terminal'};
+    const u=event.response?.usage;if(u)yield {type:'usage',input:u.input_tokens,output:u.output_tokens,...(u.input_tokens_details?.cached_tokens?{cached:u.input_tokens_details.cached_tokens}:{})};yield {type:'terminal'};
    }
    if(['error','response.failed'].includes(event.type))throw new GatewayError('provider_failed',502);
   }
