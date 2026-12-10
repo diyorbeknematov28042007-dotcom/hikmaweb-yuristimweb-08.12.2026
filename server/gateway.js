@@ -6,7 +6,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
 function check(result){if(result.error){const msg=result.error.message||'';const k=known.find(x=>msg===x);throw new GatewayError(k||'database_error',k==='insufficient_credits'?402:k==='thread_not_found'?404:k==='profile_incomplete'?403:k?409:503)}return result.data}
 export function botAuthorized(req){
- const secret=process.env.TELEGRAM_WEBHOOK_SECRET,given=String(req.headers['x-bot-secret']||'');
+ const secret=process.env.BOT_GATEWAY_SECRET,given=String(req.headers['x-bot-secret']||'');
  return !!secret&&Buffer.byteLength(secret)===Buffer.byteLength(given)&&timingSafeEqual(Buffer.from(secret),Buffer.from(given));
 }
 export async function getProfile(a,req,body,bot=false){
