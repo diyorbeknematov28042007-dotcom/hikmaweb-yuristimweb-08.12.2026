@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {db,getProfile,status,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {GatewayError} from '../server/providers.js';
+import {notifyCancellation} from '../server/cancellation.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -21,7 +22,7 @@ export default async function handler(req,res){
   if(action==='cancel'){
    await limit(a,user,'cancel',30);
    const q=await a.rpc('stage2_cancel',{p_user:user,p_request:b.request_id});
-   if(q.error)throw new GatewayError('invalid_request');return res.json({cancelled:q.data});
+   if(q.error)throw new GatewayError('invalid_request');if(q.data)notifyCancellation(user,b.request_id);return res.json({cancelled:q.data});
   }
   if(action==='bot_new'){await limit(a,user,'new',20);await clearBotThread(a,user);return res.json({ok:true})}
   if(action==='bot_message'){
