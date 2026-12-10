@@ -2,6 +2,7 @@ import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
+import {watchCancellation} from './cancellation.js';
 export const db=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
@@ -64,11 +65,11 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
  thread=check(await a.rpc('stage2_begin',{p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
- const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false,polling=false;
+ const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false;
  const controller=new AbortController();
  const abort=()=>{cancelled=true;controller.abort()};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
  const timer=setTimeout(()=>controller.abort(),110000);
- const poll=setInterval(async()=>{if(polling||controller.signal.aborted)return;polling=true;try{const q=await a.from('ai_requests').select('cancel_requested').eq('id',requestId).eq('user_id',user).single();if(q.data?.cancel_requested)abort()}catch{}finally{polling=false}},4500+Math.floor(Math.random()*1500));
+ const unwatch=watchCancellation(a,user,requestId,abort);
  async function finish(state,err=null){
   const cost=usage?calculateCost(config,usage.input,usage.output,usage.cached||0):null;
   if(usage)check(await a.from('ai_requests').update({cached_input_tokens:usage.cached||0}).eq('id',requestId).eq('user_id',user));
@@ -107,8 +108,9 @@ export async function runGeneration(a,user,body,platform,emit,signal){
   const cost=calculateCost(config,usage.input,usage.output,usage.cached||0);
   const done=await finish('completed',cost.credits>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
  }catch(e){
+  if(e.code==='cancelled')cancelled=true;
   const err=cancelled?'cancelled':e.code||'provider_failed';
   if(!settled){try{const result=await finish(cancelled?'cancelled':'failed',usage?err:err+'_unknown_usage');if(cancelled){emit({type:'done',...result});return {...result,text:output}}}catch{console.error('stage2 settlement failed',{request_id:requestId});throw new GatewayError('settlement_pending',503)}}
   throw new GatewayError(err,e.status||502);
- }finally{clearInterval(poll);clearTimeout(timer);signal?.removeEventListener('abort',abort);await release(a,user,requestId).catch(()=>console.error('stage21 release deferred',{request_id:requestId}))}
+ }finally{unwatch();clearTimeout(timer);signal?.removeEventListener('abort',abort);await release(a,user,requestId).catch(()=>console.error('stage21 release deferred',{request_id:requestId}))}
 }
