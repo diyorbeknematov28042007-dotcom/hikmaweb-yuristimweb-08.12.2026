@@ -13,6 +13,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts
-      - run: node --check api/bot.js && node --check api/auth.js && node --check api/telegram.js && node --check app.js && node --check auth-flow.js && node --check i18n.js && node --check bot/worker.js && node --check api/chat.js && node --check server/gateway.js && node --check server/providers.js && node --check chat-ui.js && node --check documents.js
+      - run: node --check api/bot.js && node --check api/auth.js && node --check api/telegram.js && node --check app.js && node --check auth-flow.js && node --check i18n.js && node --check bot/worker.js && node --check api/chat.js && node --check server/gateway.js && node --check server/providers.js && node --check server/capacity.js && node --check server/cancellation.js && node --check chat-ui.js && node --check documents.js
       - run: npm test
       - run: npm run build && test -f dist/chat-ui.js && test -f dist/chat.css && test -f dist/documents.js && test -f dist/vendor/pdf/pdf.mjs && test -f dist/vendor/pdf/pdf.worker.mjs && test -f dist/vendor/mammoth.js && test -f dist/vendor/docx.js && test -f dist/katex/katex.min.js && test ! -e dist/api && test ! -e dist/server
