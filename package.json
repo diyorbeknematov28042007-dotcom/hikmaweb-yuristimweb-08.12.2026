@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "build": "mkdir -p dist/katex && cp index.html app.js auth-flow.js i18n.js styles.css logo.svg chat-ui.js chat.css dist/ && cp node_modules/katex/dist/katex.min.css node_modules/katex/dist/katex.min.js dist/katex/ && cp node_modules/katex/dist/contrib/auto-render.min.js dist/katex/ && cp -R node_modules/katex/dist/fonts dist/katex/"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.49.4"
+    "@supabase/supabase-js": "2.49.4",
+    "katex": "0.19.1"
   }
 }
