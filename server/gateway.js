@@ -65,23 +65,25 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  const timer=setTimeout(()=>controller.abort(),110000);
  const poll=setInterval(async()=>{if(polling||controller.signal.aborted)return;polling=true;try{const q=await a.from('ai_requests').select('cancel_requested').eq('id',requestId).eq('user_id',user).single();if(q.data?.cancel_requested)abort()}catch{}finally{polling=false}},1500);
  async function finish(state,err=null){
-  const cost=usage?calculateCost(config,usage.input,usage.output):null;
+  const cost=usage?calculateCost(config,usage.input,usage.output,usage.cached||0):null;
+  if(usage)check(await a.from('ai_requests').update({cached_input_tokens:usage.cached||0}).eq('id',requestId).eq('user_id',user));
   const charge=check(await a.rpc('stage2_finish',{p_user:user,p_request:requestId,p_status:state,p_actual:cost?.credits??0,p_input:usage?.input??null,p_output:usage?.output??null,p_usd:cost?.usd??null,p_latency:Date.now()-started,p_text:output,p_error:err}));
   settled=true;return {request_id:requestId,conversation_id:thread,status:state,charged:Number(charge),balance:Number(check(await a.rpc('stage2_balance',{p_user:user})))};
  }
  try{
+  check(await a.from('ai_requests').update({pricing_snapshot:{input:config.input_usd_per_million,output:config.output_usd_per_million,cached_input:config.cached_input_usd_per_million,usd_uzs:config.usd_uzs,multiplier:4,max_output_tokens:config.max_output_tokens,max_input_tokens:config.max_input_tokens}}).eq('id',requestId).eq('user_id',user));
   if(platform==='bot')check(await a.from('bot_threads').upsert({user_id:user,conversation_id:thread},{onConflict:'user_id'}));
   emit({type:'start',request_id:requestId,conversation_id:thread,reserved:reserve});
   for await(const event of providerStream(config,messages,prompt,controller.signal)){
    if(controller.signal.aborted)throw new GatewayError('cancelled');
-   if(event.type==='usage')usage={input:event.input,output:event.output};
+   if(event.type==='usage')usage={input:event.input,output:event.output,cached:event.cached||0};
    if(event.type==='terminal')terminal=true;
    if(event.type==='delta'){if(output.length+event.text.length>110000)throw new GatewayError('output_limit',502);output+=event.text;emit(event)}
   }
   if(!terminal||!usage||!output.trim())throw new GatewayError('provider_incomplete',502);
   if(sources.length){const labels={uz:'Mavzuga oid tekshirilgan ma’lumotnomalar (javobni mustaqil tekshiring)',ru:'Проверенные материалы по теме (проверьте выводы самостоятельно)',en:'Verified reference material on this topic (verify the conclusions independently)'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
   if(!sources.length){const notes={uz:'Eslatma: ushbu javobdagi aniq qonun normalari rasmiy manbadan tekshirilmagan. Amaldagi tahrirni https://lex.uz/ orqali tekshiring.',ru:'Примечание: конкретные нормы в этом ответе не проверены по официальному источнику. Проверьте действующую редакцию на https://lex.uz/',en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/'};const tail='\n\n'+(notes[body.lang]||notes.uz);output+=tail;emit({type:'delta',text:tail})}
-  const cost=calculateCost(config,usage.input,usage.output);
+  const cost=calculateCost(config,usage.input,usage.output,usage.cached||0);
   const done=await finish('completed',cost.credits>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
  }catch(e){
   const err=cancelled?'cancelled':e.code||'provider_failed';
