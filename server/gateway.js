@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
+import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 export const db=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
@@ -25,7 +26,9 @@ export async function status(a,user){
  const balance=check(await a.rpc('stage2_balance',{p_user:user}));
  const modes=check(await a.from('ai_modes').select('mode,provider,model,enabled'));
  const pro=check(await a.rpc('stage2_subscription_active',{p_user:user}));
- return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
+ const capacities=check(await a.from('ai_capacity').select('provider,enabled'));
+ const allowed=new Set(capacities.filter(x=>x.enabled).map(x=>x.provider));
+ return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&allowed.has(m.provider)&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
 }
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).eq('id',id).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
 export async function history(a,user,id){await ownedThread(a,user,id);const rows=check(await a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id).order('id',{ascending:false}).limit(200));return rows.reverse()}
@@ -52,18 +55,20 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  check(await a.rpc('stage2_recover_stale',{p_user:user}));
  const config=check(await a.from('ai_modes').select('*').eq('mode',mode).single());
  if(!config.enabled||!config.model||!(config.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
+ const capacity=check(await a.from('ai_capacity').select('enabled').eq('provider',config.provider).single());
+ if(!capacity.enabled)throw new GatewayError('capacity_unconfigured',503);
  let context=[];
  if(thread){await ownedThread(a,user,thread);context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse()}
  if(regenerate){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  let sources=[];try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
- const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt);
+ const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
  thread=check(await a.rpc('stage2_begin',{p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
  const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false,polling=false;
  const controller=new AbortController();
  const abort=()=>{cancelled=true;controller.abort()};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
  const timer=setTimeout(()=>controller.abort(),110000);
- const poll=setInterval(async()=>{if(polling||controller.signal.aborted)return;polling=true;try{const q=await a.from('ai_requests').select('cancel_requested').eq('id',requestId).eq('user_id',user).single();if(q.data?.cancel_requested)abort()}catch{}finally{polling=false}},1500);
+ const poll=setInterval(async()=>{if(polling||controller.signal.aborted)return;polling=true;try{const q=await a.from('ai_requests').select('cancel_requested').eq('id',requestId).eq('user_id',user).single();if(q.data?.cancel_requested)abort()}catch{}finally{polling=false}},4500+Math.floor(Math.random()*1500));
  async function finish(state,err=null){
   const cost=usage?calculateCost(config,usage.input,usage.output,usage.cached||0):null;
   if(usage)check(await a.from('ai_requests').update({cached_input_tokens:usage.cached||0}).eq('id',requestId).eq('user_id',user));
@@ -74,13 +79,29 @@ export async function runGeneration(a,user,body,platform,emit,signal){
   check(await a.from('ai_requests').update({pricing_snapshot:{input:config.input_usd_per_million,output:config.output_usd_per_million,cached_input:config.cached_input_usd_per_million,usd_uzs:config.usd_uzs,multiplier:4,max_output_tokens:config.max_output_tokens,max_input_tokens:config.max_input_tokens}}).eq('id',requestId).eq('user_id',user));
   if(platform==='bot')check(await a.from('bot_threads').upsert({user_id:user,conversation_id:thread},{onConflict:'user_id'}));
   emit({type:'start',request_id:requestId,conversation_id:thread,reserved:reserve});
+  const queueDeadline=Date.now()+25000;
+  for(;;){
+   const attempt=await admit(a,{user,requestId,tokens,signal:controller.signal,deadline:queueDeadline,emit});
+   let observed=false;
+   try{
   for await(const event of providerStream(config,messages,prompt,controller.signal)){
+   observed=true;
    if(controller.signal.aborted)throw new GatewayError('cancelled');
    if(event.type==='usage')usage={input:event.input,output:event.output,cached:event.cached||0};
    if(event.type==='terminal')terminal=true;
    if(event.type==='delta'){if(output.length+event.text.length>110000)throw new GatewayError('output_limit',502);output+=event.text;emit(event)}
   }
   if(!terminal||!usage||!output.trim())throw new GatewayError('provider_incomplete',502);
+   await feedback(a,user,requestId,'success').catch(()=>{});
+   break;
+   }catch(e){
+    const decision=retryDecision(e,attempt,observed,queueDeadline-Date.now());
+    const kind=e.code==='provider_rate'?'rate':e.code==='provider_unavailable'?'unavailable':'other';
+    await feedback(a,user,requestId,kind,decision.retry,decision.delay);
+    if(!decision.retry)throw e;
+    emit({type:'queued'});
+   }
+  }
   if(sources.length){const labels={uz:'Mavzuga oid tekshirilgan ma’lumotnomalar (javobni mustaqil tekshiring)',ru:'Проверенные материалы по теме (проверьте выводы самостоятельно)',en:'Verified reference material on this topic (verify the conclusions independently)'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
   if(!sources.length){const notes={uz:'Eslatma: ushbu javobdagi aniq qonun normalari rasmiy manbadan tekshirilmagan. Amaldagi tahrirni https://lex.uz/ orqali tekshiring.',ru:'Примечание: конкретные нормы в этом ответе не проверены по официальному источнику. Проверьте действующую редакцию на https://lex.uz/',en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/'};const tail='\n\n'+(notes[body.lang]||notes.uz);output+=tail;emit({type:'delta',text:tail})}
   const cost=calculateCost(config,usage.input,usage.output,usage.cached||0);
@@ -89,5 +110,5 @@ export async function runGeneration(a,user,body,platform,emit,signal){
   const err=cancelled?'cancelled':e.code||'provider_failed';
   if(!settled){try{const result=await finish(cancelled?'cancelled':'failed',usage?err:err+'_unknown_usage');if(cancelled){emit({type:'done',...result});return {...result,text:output}}}catch{console.error('stage2 settlement failed',{request_id:requestId});throw new GatewayError('settlement_pending',503)}}
   throw new GatewayError(err,e.status||502);
- }finally{clearInterval(poll);clearTimeout(timer);signal?.removeEventListener('abort',abort)}
+ }finally{clearInterval(poll);clearTimeout(timer);signal?.removeEventListener('abort',abort);await release(a,user,requestId).catch(()=>console.error('stage21 release deferred',{request_id:requestId}))}
 }
