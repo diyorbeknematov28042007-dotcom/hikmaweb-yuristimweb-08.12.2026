@@ -1,6 +1,6 @@
 # Yuristim — Stage 01 Authentication
 
-Status: Stage 01.1 Authentication UX & Design implementation pushed; final Owner acceptance remains open. Stage 02 is not started.
+Status: Stage 01.1 Authentication UX & Design implementation pushed; final Owner acceptance remains open. Stage 02 implementation in progress; provider activation and final acceptance pending.
 
 ## Architecture
 One account in Supabase Auth and public.profiles. Website/Mini App share frontend. Vercel serverless API handles privileged authentication operations against Supabase. Cloudflare Worker receives Telegram webhook and calls the same backend. No separate bot user database. This implementation uses Vercel API as the server-side authentication adapter, not Supabase Edge Functions.
@@ -53,3 +53,21 @@ No password reset flow, legal services, credits, main app or profile management 
 - Login: username/password form or Telegram option with guide. Incomplete profiles resume onboarding and cannot enter the completed state.
 - Mini App uses signed initData and instructs users to reopen if its one-time proof expires or is consumed. Web OIDC redirects use the existing approved callback. Loading screens display before the redirect and when processing the callback; the external Telegram page controls its own UI.
 - No additional environment variables or database migrations required. Owner should retest web and Mini App, and rotate the exposed test bot credentials before closing Stage 01.
+
+
+## Stage 02 — AI workspace, bot, gateway (Owner-approved scope)
+
+Implemented: shared mobile-first Web/Mini App workspace, Conversation/Work mode selection, database-backed conversations, server-sent streaming, cancellation, regeneration, copying, browser read-aloud/voice input where available, basic Markdown tables and locally bundled math rendering. Work supports bounded local text extraction from searchable PDF, DOCX, TXT, MD, CSV, JSON; Word export is a plain-text formatted draft. Original file bytes are not retained; extracted text is stored in the conversation and sent to the chosen provider only when the user submits it. Scans/OCR, image analysis, legacy DOC and full-fidelity PDF generation are not implemented. Voice availability depends on browser/device language support. File size/count limits shown in UI are 5 MB / 3 Free, 50 MB / 10 Pro, with a 50 MB total safety cap and 90,000 extracted-character cap; configured model context may impose lower limits.
+
+Supabase migrations 003–008 are applied to Yuristimweb. Service-role-only tables/RPCs, owner-scoped chat access, atomic credit reservation and settlement, Tashkent Monday weekly grant, subscription grant (70,000 / 30 days), request deduplication, cancel flag, stale recovery, usage/latency/pricing snapshots. No payment UI or automatic purchase activation in this stage. One running request per account for now. Subscription grant is an internal server operation; never grant a subscription without confirmed payment. Database is the backend data/authorization source; Vercel hosts the existing server-side API adapter and provider gateway (not a separate Supabase Edge Function).
+
+Gateway provider adapters use Gemini streamGenerateContent and OpenAI Responses SSE, with configured model IDs and input/output/cached-token tariffs in ai_modes. Both entries remain disabled until Owner selects exact models and approves tariffs, context/output caps and USD-to-UZS conversion policy. The price is computed from returned token usage and the approved tariff snapshot, not an invoice feed; pricing tiers or extra provider charges must be covered by the approved model tariff. Reserve is a conservative text estimate; settlements never exceed reserved credit, unexpected overruns are flagged. Failed requests refund credits; cancelled requests charge only reported usage; unknown provider usage is flagged and not charged. No live paid requests made during development. Legal source registry accepts only reviewed Lex.uz references; expired entries are excluded. Corpus population/review is incomplete; unverified answers carry an explicit warning. 
+
+Bot: only Conversation mode; shared account, thread history and credits. /start, /menu, /new, /balance and text questions. Other services redirect to the existing general Mini App entry until Owner provides specific destinations. Optional TELEGRAM_WELCOME_STICKER accepts approved Telegram sticker file_id; not configured yet. Separate BOT_GATEWAY_SECRET required for bot-to-gateway calls, independent of the webhook secret.
+
+### Activation / Owner handoff
+1. Agree on Gemini and OpenAI model versions, actual published tariffs, limits and exchange-rate policy. Developer configures ai_modes only after approval.
+2. Owner obtains API keys and enables provider billing. Add GEMINI_API_KEY and OPENAI_API_KEY to Vercel Production environment variables. No client-side keys.
+3. Owner generates a new strong BOT_GATEWAY_SECRET and sets identical secret in Vercel and Cloudflare Worker. Rotate previously exposed Stage 01 bot token and webhook secret, update both services and re-register webhook. Do not share secret values in chat or GitHub.
+4. Supply optional sticker file_id and exact service destinations later.
+5. Verify real Web/Mini App login, both modes, streaming, cancellation, regeneration, document extraction/export, bot Conversation only, cross-platform history and final credit reconciliation. No Stage 02 completion or Stage 03 transition before real acceptance.
