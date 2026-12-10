@@ -1,3 +1,4 @@
+import {mountChat} from './chat-ui.js';
 import {languages,words,errorCodes} from './i18n.js';
 import {normalizeUsername,validUsername,validPassword,nextProfileStep} from './auth-flow.js';
 const $=s=>document.querySelector(s),screen=$('#screen'),notice=$('#error'),back=$('#back'),languageBox=$('#languages');
@@ -5,6 +6,7 @@ const tg=window.Telegram?.WebApp,mini=Boolean(tg?.initData);
 const store={get(k){try{return sessionStorage.getItem(k)}catch{return null}},set(k,v){try{if(v==null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch{}}};
 let lang='uz';try{const saved=localStorage.getItem('yuristim.language');if(languages.includes(saved))lang=saved;else if(mini){const hinted=tg.initDataUnsafe?.user?.language_code?.slice(0,2);if(languages.includes(hinted))lang=hinted}}catch{}
 let session=null,busy=false,current=null,backAction=null,errorState=null,rendering=false,activeController=null,usernameTimer=null,checkSeq=0,navigationTimer=null;
+let disposeChat=null,refreshFlight=null;
 let pendingOwner=store.get('yuristim.onboarding');
 const setPending=v=>{pendingOwner=v?(session?.user?.id||null):null;store.set('yuristim.onboarding',pendingOwner)};
 const t=k=>words[lang][k]||words.uz[k]||k;
@@ -26,13 +28,14 @@ function icon(name){if(name==='telegram')return '<svg viewBox="0 0 24 24" width=
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setError(key,suffix=''){errorState=key?{key,suffix}:null;notice.textContent=key?t(key)+(suffix?' ('+suffix+')':''):''}
 function redrawHeader(){document.documentElement.lang=lang;languageBox.innerHTML=icon('globe')+languages.map(l=>'<button type="button" data-lang="'+l+'" aria-pressed="'+(l===lang)+'" '+(busy||current?.kind==='loading'?'disabled':'')+'>'+l.toUpperCase()+'</button>').join('');languageBox.setAttribute('aria-label',t('language'));back.innerHTML=icon('back');back.setAttribute('aria-label',t('back'));back.hidden=!backAction;back.disabled=busy;}
-function setBusy(v){busy=v;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
+function setBusy(v){busy=v;if(current?.kind==='chat')return;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;setError(null);setBusy(true);try{await fn()}catch(err){if(current?.kind==='loading'&&current.retry){const recovery=current.retry;recovery()}setError(err?.key||'failed',err?.suffix||'')}finally{setBusy(false)}}}
 function fail(key,suffix){const e=new Error(key);e.key=key;e.suffix=suffix;return e}
 function button(id,key,type='primary',symbol=''){return '<button type="'+(id==='submit'?'submit':'button')+'" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
 function heading(title,subtitle,step=0){return (step?'<p class="step">'+t('step')+' '+step+' / 4</p><div class="steps" aria-hidden="true">'+[1,2,3,4].map(i=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+'</div>':'')+'<div class="heading"><h2>'+escape(t(title))+'</h2>'+(subtitle?'<p>'+escape(t(subtitle))+'</p>':'')+'</div>'}
 function field(id,key,type='text',hint=''){return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap">'+icon(type==='password'?'lock':id==='username'?'at':'user')+'<input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(hint?'<p class="hint" id="'+id+'Hint">'+escape(t(hint))+'</p>':'')+'</div>'}
 function render(kind,html,handlers={},previous=null,retry=null){
+ if(disposeChat){disposeChat();disposeChat=null;}
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'||kind==='success'?'center':'');
  screen.innerHTML=html;redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
@@ -91,7 +94,19 @@ async function loadProfile(retry=home){loading(false,retry);const p=await api('p
 }
 function nameScreen(){render('name','<div class="feature-icon">'+icon('user')+'</div>'+heading('nameTitle','nameSub',4)+'<form novalidate>'+field('name','name')+button('submit','finish')+'</form>',{submit:async()=>{const name=$('#name').value.trim();if(!name||name.length>100)throw fail('invalidName');await api('name',{name});await loadProfile(nameScreen)}})}
 function success(){render('success','<div class="feature-icon">'+icon('check')+'</div>'+heading('success','successSub')+button('continue','goLogin'),{continue:()=>credentials(false)})}
-function welcome(){render('welcome','<div class="feature-icon">'+icon('check')+'</div>'+heading('welcome','ready')+button('logout','logout','secondary'),{logout:async()=>{await api('logout');save(null);setPending(false);home()}})}
+async function chatToken(){
+ if(!session)throw Error('unauthorized');
+ if(session.expires_at<=Date.now()/1000+60){
+  if(!refreshFlight)refreshFlight=api('refresh',{refresh_token:session.refresh_token}).then(d=>save(d.session)).catch(()=>{save(null);credentials(false);setError('expired');throw Error('unauthorized')}).finally(()=>{refreshFlight=null});
+  await refreshFlight;
+ }
+ return session.access_token;
+}
+function welcome(){
+ if(disposeChat){disposeChat();disposeChat=null;}
+ clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
+ disposeChat=mountChat({root:screen,token:chatToken,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
+}
 const diagnostic={callback_cookie:'TG-01',callback_state:'TG-02',token_exchange:'TG-03',token_format:'TG-04',jwks:'TG-05',signature:'TG-06',issuer:'TG-07',audience:'TG-08',expiry:'TG-09',telegram_id:'TG-10',link_profile:'TG-11',lookup_profile:'TG-12',session_issue:'TG-13',configuration:'TG-14'};
 async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'null')}catch{save(null)}
  const params=new URLSearchParams(location.search),result=params.get('telegram'),reason=params.get('reason');if(result)history.replaceState(null,'',location.pathname);
