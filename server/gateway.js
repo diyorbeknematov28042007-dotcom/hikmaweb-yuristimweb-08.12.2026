@@ -23,16 +23,13 @@ export async function limit(a,user,action,max=30){
 }
 export async function status(a,user){
  await limit(a,user,'status',60);
- check(await a.rpc('stage2_recover_stale',{p_user:user}));
- const balance=check(await a.rpc('stage2_balance',{p_user:user}));
- const modes=check(await a.from('ai_modes').select('mode,provider,model,enabled'));
- const pro=check(await a.rpc('stage2_subscription_active',{p_user:user}));
- const capacities=check(await a.from('ai_capacity').select('provider,enabled'));
- const allowed=new Set(capacities.filter(x=>x.enabled).map(x=>x.provider));
- return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&allowed.has(m.provider)&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
+ const {balance,pro,modes}=check(await a.rpc('stage21_status',{p_user:user}));
+ return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
 }
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).eq('id',id).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
-export async function history(a,user,id){await ownedThread(a,user,id);const rows=check(await a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id).order('id',{ascending:false}).limit(200));return rows.reverse()}
+export async function history(a,user,id,afterId=null){await ownedThread(a,user,id);let query=a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id);
+ if(afterId!==null){if(!/^\d{1,18}$/.test(String(afterId)))throw new GatewayError('invalid_request');return check(await query.gt('id',String(afterId)).order('id',{ascending:true}).limit(200))}
+ const rows=check(await query.order('id',{ascending:false}).limit(200));return rows.reverse()}
 export async function botThread(a,user){
  const row=check(await a.from('bot_threads').select('conversation_id').eq('user_id',user).maybeSingle());
  return row?.conversation_id||null;
