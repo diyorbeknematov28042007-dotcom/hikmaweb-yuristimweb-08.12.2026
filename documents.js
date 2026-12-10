@@ -1,0 +1,27 @@
+// Local document processing. No file bytes are sent to third-party conversion services.
+const cache=new Map();
+function loadScript(url){if(!cache.has(url))cache.set(url,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>{cache.delete(url);reject(Error('fileError'))};document.head.append(s)}));return cache.get(url)}
+export const isSupported=name=>/\.(txt|md|csv|json|pdf|docx)$/i.test(name);
+export function verifyZipLimits(bytes,maxExpanded=30*1024*1024){
+ const d=new DataView(bytes);let end=-1;for(let i=d.byteLength-22;i>=Math.max(0,d.byteLength-65557);i--){if(d.getUint32(i,true)===0x06054b50){end=i;break}}
+ if(end<0)throw Error('fileError');const count=d.getUint16(end+10,true),size=d.getUint32(end+12,true),offset=d.getUint32(end+16,true);if(count===65535||count>2000||offset+size>end)throw Error('fileError');
+ let at=offset,total=0;for(let i=0;i<count;i++){if(at+46>d.byteLength||d.getUint32(at,true)!==0x02014b50)throw Error('fileError');if(d.getUint16(at+8,true)&1)throw Error('fileError');total+=d.getUint32(at+24,true);if(total>maxExpanded)throw Error('fileError');at+=46+d.getUint16(at+28,true)+d.getUint16(at+30,true)+d.getUint16(at+32,true);if(at>offset+size)throw Error('fileError')}
+}
+export async function extractDocument(file,limit=90000){
+ if(!isSupported(file.name))throw Error('fileError');let text='';
+ if(/\.pdf$/i.test(file.name)){
+  const pdfjs=await import('/vendor/pdf/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdf/pdf.worker.mjs';
+  const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true});
+  try{const pdf=await task.promise;if(pdf.numPages>150)throw Error('fileError');for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();text+='[PAGE '+n+']\n'+content.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('')+'\n';if(text.length>limit)throw Error('fileError');page.cleanup()}if(!text.replace(/\[PAGE \d+\]/g,'').trim())throw Error('scanUnsupported')}finally{await task.destroy()}
+ }else if(/\.docx$/i.test(file.name)){
+  const bytes=await file.arrayBuffer();verifyZipLimits(bytes);await loadScript('/vendor/mammoth.js');const result=await window.mammoth.extractRawText({arrayBuffer:bytes});text=result.value;
+ }else text=await file.text();
+ if(!text.trim()||text.length>limit||text.includes('\0'))throw Error('fileError');return text;
+}
+export async function downloadWord(text){
+ await loadScript('/vendor/docx.js');
+ const d=window.docx;if(!d?.Document||!d?.Packer)throw Error('failed');
+ const children=String(text).split(/\r?\n/).map(line=>new d.Paragraph({children:[new d.TextRun({text:line,font:'Calibri',size:24})],spacing:{after:100}}));
+ const doc=new d.Document({sections:[{properties:{page:{margin:{top:1440,right:1440,bottom:1440,left:1440}}},children}]});
+ const blob=await d.Packer.toBlob(doc);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Yuristim-'+new Date().toISOString().slice(0,10)+'.docx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
