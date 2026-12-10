@@ -24,7 +24,8 @@ export async function status(a,user){
  check(await a.rpc('stage2_recover_stale',{p_user:user}));
  const balance=check(await a.rpc('stage2_balance',{p_user:user}));
  const modes=check(await a.from('ai_modes').select('mode,provider,model,enabled'));
- return {balance:Number(balance),modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
+ const pro=check(await a.rpc('stage2_subscription_active',{p_user:user}));
+ return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
 }
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).eq('id',id).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
 export async function history(a,user,id){await ownedThread(a,user,id);const rows=check(await a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id).order('id',{ascending:false}).limit(200));return rows.reverse()}
@@ -46,7 +47,7 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  let thread=body.conversation_id||null;
  let text=typeof body.text==='string'?body.text.trim():'';
  const regenerate=body.regenerate===true;
- if(!regenerate&&(!text||text.length>12000))throw new GatewayError('invalid_request');
+ if(!regenerate&&(!text||text.length>(mode==='work'?100000:12000)))throw new GatewayError('invalid_request');
  await limit(a,user,'generate',12);
  check(await a.rpc('stage2_recover_stale',{p_user:user}));
  const config=check(await a.from('ai_modes').select('*').eq('mode',mode).single());
