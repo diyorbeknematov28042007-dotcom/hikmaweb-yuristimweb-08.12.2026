@@ -18,7 +18,7 @@ export default async function handler(req,res){
    const q=await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).order('updated_at',{ascending:false}).limit(100);
    if(q.error)throw new GatewayError('database_error',503);return res.json({conversations:q.data});
   }
-  if(action==='history'){await limit(a,user,'history',60);return res.json({messages:await history(a,user,b.conversation_id)})}
+  if(action==='history'){await limit(a,user,'history',60);return res.json({messages:await history(a,user,b.conversation_id,b.after_id??null)})}
   if(action==='cancel'){
    await limit(a,user,'cancel',30);
    const q=await a.rpc('stage2_cancel',{p_user:user,p_request:b.request_id});
