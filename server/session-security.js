@@ -30,7 +30,7 @@ export function setMiniCookie(res,s,telegram){
  const value=encryptMini(d);if(value.length>3700)throw Error('session cookie too large');
  res.setHeader('Set-Cookie',[cookie(cookieName,value,d.until-Date.now()/1000),cookie(logoutName,'',0)]);
 }
-export function clearMiniCookie(res,explicit=false){res.setHeader('Set-Cookie',[cookie(cookieName,'',0),cookie(logoutName,explicit?'1':'',explicit?SESSION_SECONDS:0)])}
+export function clearMiniCookie(res,explicit=false){res.setHeader('Set-Cookie',[cookie(cookieName,'',0),cookie(logoutName,explicit?'1':'',explicit?31536000:0)])}
 export async function recordLogin(a,s,method,platform){
  const sid=sessionId(s.access_token);if(!sid)throw Error('missing session');
  const q=await a.from('login_events').upsert({session_id:sid,user_id:s.user.id,method,platform},{onConflict:'session_id',ignoreDuplicates:true}).select('session_id');
