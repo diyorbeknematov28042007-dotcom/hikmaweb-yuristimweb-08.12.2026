@@ -3,6 +3,7 @@ const messages={
  ru:{welcome:'Здравствуйте! Задавайте юридические вопросы Yuristim AI. Бот работает только в режиме общения.',register:'Добро пожаловать! Сначала создайте аккаунт и привяжите Telegram.',open:'Открыть Yuristim',login:'Войти или зарегистрироваться',new:'Новый чат',chat:'Yuristim AI',lawyer:'Найти юриста',research:'Юридический поиск',services:'Интерактивные услуги',work:'Рабочий режим',ask:'Напишите юридический вопрос.',fresh:'Новый чат начат.',redirect:'Этот сервис работает в веб-сайте или Mini App. Отдельная страница будет подключена позднее.',disabled:'AI пока не активирован.',credits:'Недостаточно кредитов.',busy:'Предыдущий запрос ещё выполняется.',error:'Не удалось выполнить запрос. Попробуйте снова.',balance:'Баланс кредитов'},
  en:{welcome:'Hello! Ask Yuristim AI your legal questions. This bot uses Conversation mode only.',register:'Welcome! Create an account and link Telegram before asking questions.',open:'Open Yuristim',login:'Sign in or register',new:'New chat',chat:'Yuristim AI',lawyer:'Find a lawyer',research:'Legal research',services:'Interactive services',work:'Work mode',ask:'Write your legal question.',fresh:'New conversation started.',redirect:'This service runs on the website or Mini App. Its dedicated page will be linked later.',disabled:'AI is not activated yet.',credits:'Insufficient credits.',busy:'Your previous request is still running.',error:'Could not complete the request. Try again.',balance:'Credit balance'}
 };
+for(const [language,extra] of Object.entries({"uz":{"preview":"Bepul sinov: faqat umumiy huquqiy savollar. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google so‘rov va javoblardan xizmatlarini yaxshilash uchun foydalanishi mumkin. Umumiy savolni /ask buyrug‘idan keyin yozing.","workPending":"Biz sizning ish muhitingiz ustida ishlayapmiz.","daily":"Bugungi AI so‘rovlari chegarasiga yetildi."},"ru":{"preview":"Бесплатный тест: только общие правовые вопросы без личных и конфиденциальных данных. Google может использовать запросы и ответы для улучшения сервисов. Напишите общий вопрос после /ask.","workPending":"Мы работаем над вашей рабочей средой.","daily":"Достигнут дневной лимит AI."},"en":{"preview":"Free preview: general legal questions only, without personal or confidential information. Google may use prompts and responses to improve services. Type a general question after /ask.","workPending":"We are working on your workspace.","daily":"Daily AI limit reached."}}))Object.assign(messages[language],extra);
 export const botLanguage=code=>messages[code?.slice(0,2)]?code.slice(0,2):'uz';
 export function splitText(s,max=3800){const chunks=[];let rest=String(s);while(rest.length>max){let i=rest.lastIndexOf('\n',max);if(i<max/2)i=max;if(/[\uD800-\uDBFF]/.test(rest[i-1]))i--;chunks.push(rest.slice(0,i));rest=rest.slice(i)}if(rest)chunks.push(rest);return chunks}
 async function telegram(env,method,data){const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return r.ok}
@@ -22,16 +23,18 @@ export default {async fetch(request,env){
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
- if(command==='/start'||command==='/menu'){if(env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(t.welcome,menu(t,env.APP_URL));return new Response('OK')}
- if(action==='ai'){await reply(t.ask);return new Response('OK')}
- if(['lawyer','research','services','work'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(command==='/start'||command==='/menu'){if(env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(t.welcome+'\n\n'+t.preview,menu(t,env.APP_URL));return new Response('OK')}
+ if(action==='ai'){await reply(t.preview);return new Response('OK')}
+ if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
  if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:t.error);return new Response('OK')}
  if(command==='/balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
- if(!input||input.startsWith('/')){await reply(t.ask,menu(t,env.APP_URL));return new Response('OK')}
+ const confirmed=command==='/ask';const question=confirmed?input.slice(input.split(/\s+/)[0].length).trim():input;
+ if(!question||(!confirmed&&input.startsWith('/'))){await reply(t.preview,menu(t,env.APP_URL));return new Response('OK')}
  await telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
- const q=await backend(env,'/api/chat',{action:'bot_message',telegram_id:from.id,update_id:update.update_id,mode:'chat',lang,text:input});
+ const q=await backend(env,'/api/chat',{action:'bot_message',telegram_id:from.id,update_id:update.update_id,mode:'chat',lang,text:question,general_question:confirmed});
  if(q.data.duplicate)return new Response('OK');
- if(!q.ok){const e={provider_unconfigured:t.disabled,insufficient_credits:t.credits,request_in_progress:t.busy};await reply(e[q.data.code]||t.error);return new Response('OK')}
+ if(!q.ok){const e={provider_unconfigured:t.disabled,insufficient_credits:t.credits,request_in_progress:t.busy,free_preview_notice:t.preview,free_preview_private:t.preview,gateway_daily_limit:t.daily,capacity_unconfigured:t.disabled};await reply(e[q.data.code]||t.error);return new Response('OK')}
  for(const part of splitText(q.data.text||t.error))await reply(part);
  return new Response('OK');
  }catch{await reply(t.error).catch(()=>false);return new Response('OK')}
