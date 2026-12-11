@@ -84,3 +84,14 @@ Status: capacity-control implementation added; real-provider activation and end-
 - Verified with rollback-only SQL tests: quota aggregation, parallel cap, FIFO, RPD, cancellation, credit refund, status and function privileges. JavaScript tests use simulated provider responses, not paid APIs.
 - Deployment remains gated by approved model identifiers, prices, FX, account-specific provider limits and environment keys. No live provider calls were made. Before claiming production-scale throughput, run controlled concurrent load tests and compare admission latency, failure rates, database contention, provider usage, and billing reconciliation.
 - This is a bounded synchronous admission queue, not a durable background execution system. Long-running Work jobs, resilient Telegram webhook decoupling (e.g. Cloudflare Queues), global monetary spend budgets, and production telemetry/alerts still require separate implementation and testing. Existing 110-second generation timeout remains. Do not enable paid infrastructure or invent quota values.
+
+
+## Stage 02.2 — Temporary free Gemini preview / Work maintenance
+
+Owner decision: use Gemini 3.5 Flash-Lite free-tier Muloqot while OpenAI billing is pending. Work remains selectable in web/Mini App, but displays the animated localized workspace maintenance screen and cannot generate. OpenAI key stays stored, capacity and mode remain disabled; no automatic paid fallback.
+
+Gemini model ID: `gemini-3.5-flash-lite`. Owner dashboard quota: 15 RPM, 250000 input TPM, 500 RPD. Retain 80% headroom (12 RPM, 200000 conservatively estimated tokens/min, 400 attempts/rolling day), 8 active and 32 waiting requests maximum. Preview is explicitly zero-credit only for Gemini chat; no fake paid tariff or exchange rate. Reconfigure pricing and set free_preview=false before changing the Google project to paid billing.
+
+Privacy: free Google services may use prompts/responses for service improvement and prohibit personal, confidential or sensitive information. General legal questions only; web/Mini App confirm each submission; Telegram preview uses /ask followed by a general question. Obvious identifiers are blocked, history and retrieved excerpts are not sent upstream during preview. This heuristic cannot guarantee removal of sensitive data. Do not open this as an unrestricted public legal service before paid-tier privacy review and applicable legal compliance. No attachments or Work generation. Stored conversation history remains viewable; preview does not send previous messages to Google.
+
+Migration 013 and rollback SQL test verified zero-credit settlement, history and Work isolation. Real Gemini API smoke test still requires a signed-in tester using a non-sensitive general question; no paid provider call was made. 
