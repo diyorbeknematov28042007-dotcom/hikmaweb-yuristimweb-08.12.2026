@@ -8,7 +8,8 @@ export const botLanguage=code=>messages[code?.slice(0,2)]?code.slice(0,2):'uz';
 export function splitText(s,max=3800){const chunks=[];let rest=String(s);while(rest.length>max){let i=rest.lastIndexOf('\n',max);if(i<max/2)i=max;if(/[\uD800-\uDBFF]/.test(rest[i-1]))i--;chunks.push(rest.slice(0,i));rest=rest.slice(i)}if(rest)chunks.push(rest);return chunks}
 async function telegram(env,method,data){const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return r.ok}
 async function backend(env,path,data){const secret=path==='/api/chat'?env.BOT_GATEWAY_SECRET:env.TELEGRAM_WEBHOOK_SECRET;if(!secret)return {ok:false,status:503,data:{code:'provider_unconfigured'}};const r=await fetch(new URL(path,env.APP_URL),{method:'POST',headers:{'Content-Type':'application/json','X-Bot-Secret':secret},body:JSON.stringify(data)});return {ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))}}
-const menu=(t,url)=>({inline_keyboard:[[{text:'💬 '+t.chat,callback_data:'ai'},{text:'➕ '+t.new,callback_data:'new'}],[{text:'⚖️ '+t.lawyer,callback_data:'lawyer'}],[{text:'🔎 '+t.research,callback_data:'research'},{text:'📋 '+t.services,callback_data:'services'}],[{text:'✦ '+t.work,callback_data:'work'}],[{text:t.open,web_app:{url}}]]});
+const serviceUrl=(url,service)=>{const u=new URL(url);u.searchParams.set('service',service);return u.href};
+const menu=(t,url)=>({inline_keyboard:[[{text:'💬 '+t.chat,callback_data:'ai'},{text:'➕ '+t.new,callback_data:'new'}],[{text:'⚖️ '+t.lawyer,callback_data:'lawyer'}],[{text:'🔎 '+t.research,callback_data:'research'},{text:'📋 '+t.services,callback_data:'services'}],[{text:'🎓 Yuristim Campus',web_app:{url:serviceUrl(url,'campus')}}],[{text:'✦ '+t.work,callback_data:'work'}],[{text:t.open,web_app:{url}}]]});
 export default {async fetch(request,env){
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
@@ -25,8 +26,8 @@ export default {async fetch(request,env){
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
  if(command==='/start'||command==='/menu'){if(env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(t.welcome+'\n\n'+t.preview,menu(t,env.APP_URL));return new Response('OK')}
  if(action==='ai'){await reply(t.preview);return new Response('OK')}
- if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
- if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,'work')}}]]});return new Response('OK')}
+ if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,action)}}]]});return new Response('OK')}
  if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:t.error);return new Response('OK')}
  if(command==='/balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
  const confirmed=command==='/ask';const question=confirmed?input.slice(input.split(/\s+/)[0].length).trim():input;
