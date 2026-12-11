@@ -3,6 +3,7 @@ import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
+import {sessionDeadline} from './session-security.js';
 export const db=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
@@ -14,7 +15,7 @@ export function botAuthorized(req){
 export async function getProfile(a,req,body,bot=false){
  let p;
  if(bot){if(!botAuthorized(req))throw new GatewayError('unauthorized',403);if(!Number.isSafeInteger(body.telegram_id)||body.telegram_id<=0)throw new GatewayError('invalid_request');p=check(await a.from('profiles').select('id,display_name,onboarding_completed').eq('telegram_id',body.telegram_id).maybeSingle())}
- else{const header=String(req.headers.authorization||'');if(!header.startsWith('Bearer '))throw new GatewayError('unauthorized',401);const u=await a.auth.getUser(header.slice(7));if(u.error||!u.data.user)throw new GatewayError('unauthorized',401);p=check(await a.from('profiles').select('id,display_name,onboarding_completed').eq('id',u.data.user.id).maybeSingle())}
+ else{const header=String(req.headers.authorization||'');if(!header.startsWith('Bearer '))throw new GatewayError('unauthorized',401);const u=await a.auth.getUser(header.slice(7));if(u.error||!u.data.user)throw new GatewayError('unauthorized',401);if(!await sessionDeadline(a,u.data.user.id,header.slice(7)))throw new GatewayError('session_expired',401);p=check(await a.from('profiles').select('id,display_name,onboarding_completed').eq('id',u.data.user.id).maybeSingle())}
  if(!p?.onboarding_completed)throw new GatewayError('profile_incomplete',403);return p;
 }
 export async function limit(a,user,action,max=30){
