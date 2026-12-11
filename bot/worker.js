@@ -24,6 +24,13 @@ export default {async fetch(request,env){
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(command==='/logins'){
+  const d=await backend(env,'/api/chat',{action:'bot_logins',telegram_id:from.id});
+  if(!d.ok){await reply(t.error);return new Response('OK')}
+  const labels={uz:['🔐 Oxirgi kirishlar','Kirishlar hali qayd etilmagan','Parol','Telegram orqali','Mini App'],ru:['🔐 Последние входы','Записей пока нет','Пароль','Через Telegram','Mini App'],en:['🔐 Recent sign-ins','No sign-ins recorded yet','Password','Via Telegram','Mini App']}[lang];
+  const lines=(d.data.events||[]).map(e=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(e.created_at))+' · '+(e.platform==='mini'?'Mini App':'Web')+' · '+labels[e.method==='password'?2:e.method==='telegram_oidc'?3:4]);
+  await reply(labels[0]+' (Toshkent)\n\n'+(lines.join('\n')||labels[1]),menu(t,env.APP_URL));return new Response('OK')
+ }
  if(command==='/start'||command==='/menu'){if(env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(t.welcome+'\n\n'+t.preview,menu(t,env.APP_URL));return new Response('OK')}
  if(action==='ai'){await reply(t.preview);return new Response('OK')}
  if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,'work')}}]]});return new Response('OK')}
