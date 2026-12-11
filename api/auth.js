@@ -28,7 +28,7 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
@@ -77,6 +77,22 @@ export default async function handler(req,res){
  const {data:{user},error}=await a.auth.getUser(token);
  if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
  if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');return res.json({ok:true});}
+ if(b.action==='change_password'){
+  const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage4-password:'+user.id,p_limit:5,p_seconds:300});
+  if(quota.error)return res.status(503).json({code:'unavailable'});
+  if(!quota.data)return res.status(429).json({code:'rate_limited'});
+  const valid=v=>typeof v==='string'&&v.length>=8&&Buffer.byteLength(v,'utf8')<=72;
+  if(!valid(b.current_password)||!valid(b.new_password)||b.current_password===b.new_password)return res.status(400).json({code:'invalid_password'});
+  const p=await a.from('profiles').select('username,onboarding_completed').eq('id',user.id).single();
+  if(p.error||!p.data?.onboarding_completed)return res.status(403).json({code:'profile_incomplete'});
+  const verified=await c.auth.signInWithPassword({email:email(p.data.username),password:b.current_password});
+  if(verified.error||verified.data?.user?.id!==user.id||!verified.data?.session)return res.status(401).json({code:'invalid_current_password'});
+  try{
+   const updated=await c.auth.updateUser({password:b.new_password});
+   if(updated.error)return res.status(400).json({code:'password_change_failed'});
+   return res.json({ok:true});
+  }finally{await c.auth.signOut({scope:'local'}).catch(()=>{})}
+ }
  if(b.action==='profile'){
  const r=await a.from('profiles').select('*').eq('id',user.id).single();if(r.error)throw Error('Profil topilmadi');return res.json(r.data);
  }
