@@ -1,17 +1,18 @@
 import {createClient} from '@supabase/supabase-js';
 import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
+import {verifiedSession,sessionDeadline,sessionId,miniCookie,miniSignedOut,setMiniCookie,clearMiniCookie,recordLogin} from '../server/session-security.js';
 const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const email=u=>u+'@accounts.yuristim.invalid';
 const norm=u=>String(u??'').trim().replace(/^@/,'').toLowerCase();
 function proofError(code){return Object.assign(new Error(code),{code})}
-export function verifyTelegram(raw){
+export function verifyTelegram(raw,maxAge=300){
  if(typeof raw!=='string'||raw.length>16384||!process.env.TELEGRAM_BOT_TOKEN)throw Error('Telegram tasdiqlanmadi');
  const p=new URLSearchParams(raw); if(new Set(p.keys()).size!==[...p.keys()].length)throw Error('Telegram tasdiqlanmadi'); const hash=p.get('hash'); p.delete('hash');
  if(!hash||! /^[a-f0-9]{64}$/.test(hash)||new Set(p.keys()).size!==[...p.keys()].length) throw Error('Telegram tasdiqlanmadi');
  if(!/^\d+$/.test(p.get('auth_date')||''))throw Error('Telegram tasdiqlanmadi');
  const age=Date.now()/1000-Number(p.get('auth_date'));
- if(!Number.isFinite(age)||age< -30||age>300) throw proofError('telegram_proof_expired');
+ if(!Number.isFinite(age)||age< -30||age>maxAge) throw proofError('telegram_proof_expired');
  const data=[...p.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
  const key=createHmac('sha256','WebAppData').update(process.env.TELEGRAM_BOT_TOKEN).digest();
  const expected=createHmac('sha256',key).update(data).digest();
@@ -28,7 +29,7 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
@@ -53,30 +54,63 @@ export default async function handler(req,res){
  }
  const {data,error}=await c.auth.signInWithPassword({email:email(u),password:b.password});
  if(error)return res.status(401).json({code:'invalid_login',error:'Username yoki parol xato'});
- return res.json({session:data.session});
+ const s=await verifiedSession(a,data.session);const platform=b.platform==='mini'?'mini':'web';
+ if(platform==='mini'){const tg=verifyTelegram(b.initData);const p=await a.from('profiles').select('telegram_id').eq('id',s.user.id).single();if(p.error)throw Error('profile');if(p.data.telegram_id!==null&&String(p.data.telegram_id)!==String(tg.id)){await c.auth.signOut({scope:'local'});return res.status(403).json({code:'telegram_account_mismatch'})}if(p.data.telegram_id!==null)setMiniCookie(res,s,tg.id)}
+ await recordLogin(a,s,'password',platform);return res.json({session:s});
  }
- if(b.action==='telegram_login'){
- const tg=verifyTelegram(b.initData);
- const p=await a.from('profiles').select('username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
+ if(b.action==='telegram_login'||b.action==='mini_resume'){
+ const resume=b.action==='mini_resume',stored=resume?miniCookie(req):null;
+ if(resume&&miniSignedOut(req))return res.status(401).json({code:'mini_signed_out'});
+ // A signed, older Telegram proof is accepted only to resume an existing encrypted cookie.
+ let tg=verifyTelegram(b.initData,stored?86400:300);
+ if(stored&&stored.telegram===tg.id){
+  const p=await a.from('profiles').select('id').eq('id',stored.user).eq('telegram_id',tg.id).maybeSingle();
+  if(p.error)throw Object.assign(Error('profile'),{status:503,code:'unavailable'});
+  if(p.data){try{
+   let session={access_token:stored.access,refresh_token:stored.refresh,expires_at:stored.expires};
+   if(stored.expires<=Date.now()/1000+60){
+    const fresh=await c.auth.refreshSession({refresh_token:stored.refresh});
+    if(fresh.error){if(fresh.error.status>=500||fresh.error.name==='AuthRetryableFetchError')throw Object.assign(Error('refresh'),{status:503,code:'unavailable'});throw Object.assign(Error('expired'),{status:401,code:'session_expired'})}session=fresh.data.session;
+   }
+   const s=await verifiedSession(a,session);
+   if(s.user.id!==stored.user)throw Object.assign(Error('mismatch'),{status:401,code:'session_expired'});
+   setMiniCookie(res,s,tg.id);return res.json({session:s,resumed:true});
+  }catch(e){if(e.status!==401)throw e}}
+  clearMiniCookie(res);
+ }
+ // A new session always needs a fresh, unused Telegram proof, not a stale cookie.
+ tg=verifyTelegram(b.initData);
+ const p=await a.from('profiles').select('id,username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
  if(p.error)throw Error('Profil tekshirilmadi');
- if(!p.data)return res.status(404).json({code:'telegram_unlinked',error:'Avval username va parol orqali hisob yarating yoki kiring va Telegram hisobingizni bog‘lang.'});
+ if(!p.data)return res.status(404).json({code:'telegram_unlinked'});
  await consumeProof(a,tg);
  const link=await a.auth.admin.generateLink({type:'magiclink',email:email(p.data.username)});
  if(link.error)throw Error('Kirish tasdiqlanmadi');
  const result=await c.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'email'});
- if(result.error||!result.data.session)throw Error('Sessiya yaratilmadi');
- return res.json({session:result.data.session});
+ if(result.error||!result.data.session||result.data.user?.id!==p.data.id)throw Error('Sessiya yaratilmadi');
+ const s=await verifiedSession(a,result.data.session);await recordLogin(a,s,'telegram_mini','mini');setMiniCookie(res,s,tg.id);return res.json({session:s});
  }
  if(b.action==='refresh'){
  const result=await c.auth.refreshSession({refresh_token:b.refresh_token});
- if(result.error)return res.status(401).json({error:'Qayta kiring'});
- return res.json({session:result.data.session});
+ if(result.error)return res.status(result.error.status>=500||result.error.name==='AuthRetryableFetchError'?503:401).json({code:result.error.status>=500||result.error.name==='AuthRetryableFetchError'?'unavailable':'session_expired'});
+ const s=await verifiedSession(a,result.data.session);
+ if(b.platform==='mini'){
+  const stored=miniCookie(req);
+  if(stored&&stored.user===s.user.id&&sessionId(stored.access)===sessionId(s.access_token)){
+   const p=await a.from('profiles').select('telegram_id').eq('id',s.user.id).single();
+   if(p.error)throw Object.assign(Error('profile'),{status:503,code:'unavailable'});
+   if(String(p.data.telegram_id)!==String(stored.telegram))return res.status(403).json({code:'telegram_account_mismatch'});
+   setMiniCookie(res,s,stored.telegram);
+  }
+ }
+ return res.json({session:s});
  }
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!token)return res.status(401).json({error:'Kirish talab qilinadi'});
  const {data:{user},error}=await a.auth.getUser(token);
- if(error||!user)return res.status(401).json({error:'Kirish talab qilinadi'});
- if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');return res.json({ok:true});}
+ if(error||!user)return res.status(401).json({code:'session_expired'});
+ const until=await sessionDeadline(a,user.id,token);if(!until)return res.status(401).json({code:'session_expired'});
+ if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');if(b.platform==='mini')clearMiniCookie(res,true);return res.json({ok:true});}
  if(b.action==='change_password'){
   const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage4-password:'+user.id,p_limit:5,p_seconds:300});
   if(quota.error)return res.status(503).json({code:'unavailable'});
@@ -94,7 +128,7 @@ export default async function handler(req,res){
   }finally{await c.auth.signOut({scope:'local'}).catch(()=>{})}
  }
  if(b.action==='profile'){
- const r=await a.from('profiles').select('*').eq('id',user.id).single();if(r.error)throw Error('Profil topilmadi');return res.json(r.data);
+ const r=await a.from('profiles').select('*').eq('id',user.id).single();if(r.error)throw Error('Profil topilmadi');return res.json({...r.data,session_expires_at:Math.floor(until/1000)});
  }
  if(b.action==='name'){
  const name=String(b.name??'').trim();if(!name||name.length>100)throw Error('Ism noto‘g‘ri');
@@ -107,5 +141,5 @@ export default async function handler(req,res){
  if(r.error||!r.data?.length)return res.status(409).json({code:'telegram_link_failed'});return res.json({ok:true});
  }
  return res.status(400).json({error:'Noma’lum amal'});
- }catch(e){if(e.code==='telegram_proof_expired'||e.code==='telegram_proof_used')return res.status(409).json({code:e.code});return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
+ }catch(e){if(e.status)return res.status(e.status).json({code:e.code||'unavailable'});if(e.code==='telegram_proof_expired'||e.code==='telegram_proof_used')return res.status(409).json({code:e.code});return res.status(400).json({error:'Amal bajarilmadi. Qayta urinib ko‘ring.'});}
 }
