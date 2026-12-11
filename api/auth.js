@@ -62,7 +62,9 @@ export default async function handler(req,res){
  const resume=b.action==='mini_resume',stored=resume?miniCookie(req):null;
  if(resume&&miniSignedOut(req))return res.status(401).json({code:'mini_signed_out'});
  // A signed, older Telegram proof is accepted only to resume an existing encrypted cookie.
- let tg=verifyTelegram(b.initData,stored?86400:300);
+ const existingToken=resume?String(req.headers.authorization||'').replace(/^Bearer /,''):'';
+ let tg=verifyTelegram(b.initData,stored||existingToken?86400:300);
+ if(resume&&!stored&&existingToken){const u=await a.auth.getUser(existingToken);if(u.error?.status>=500||u.error?.name==='AuthRetryableFetchError')throw Object.assign(Error('auth'),{status:503,code:'unavailable'});if(u.data?.user){const p=await a.from('profiles').select('id').eq('id',u.data.user.id).eq('telegram_id',tg.id).maybeSingle();if(p.error)throw Object.assign(Error('profile'),{status:503,code:'unavailable'});const until=p.data?await sessionDeadline(a,u.data.user.id,existingToken):null;if(until)return res.json({existing:true,session_expires_at:Math.floor(until/1000)})}}
  if(stored&&stored.telegram===tg.id){
   const p=await a.from('profiles').select('id').eq('id',stored.user).eq('telegram_id',tg.id).maybeSingle();
   if(p.error)throw Object.assign(Error('profile'),{status:503,code:'unavailable'});
