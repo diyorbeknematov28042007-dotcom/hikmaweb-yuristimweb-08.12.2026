@@ -110,6 +110,7 @@ export default async function handler(req,res){
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!token)return res.status(401).json({error:'Kirish talab qilinadi'});
  const {data:{user},error}=await a.auth.getUser(token);
+ if(error?.status>=500||error?.name==='AuthRetryableFetchError')return res.status(503).json({code:'unavailable'});
  if(error||!user)return res.status(401).json({code:'session_expired'});
  const until=await sessionDeadline(a,user.id,token);if(!until)return res.status(401).json({code:'session_expired'});
  if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');if(b.platform==='mini')clearMiniCookie(res,true);return res.json({ok:true});}
