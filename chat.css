@@ -290,3 +290,24 @@ textarea.campus-input{resize:vertical;min-height:110px}
 .profile-record b{font-weight:600;text-align:right}
 .profile-dialog [hidden]{display:none!important}
 @media(min-width:600px){.chat-panel.profile-dialog{inset:50% auto auto 50%;transform:translate(-50%,-50%);height:min(720px,calc(var(--auth-viewport,100dvh) - 32px));padding:10px 16px 12px;border:1px solid var(--line);border-radius:22px}}
+
+/* Profile is a true full-viewport surface on phones and Telegram Mini App.
+   Override the browser's default dialog max-width, not just width. */
+.chat-panel.profile-dialog{
+ inset:0;transform:none;width:100%;max-width:none;
+ height:var(--auth-viewport,100dvh);max-height:none;
+ margin:0;border:0;border-radius:0;box-shadow:none;outline:none;
+}
+.profile-dialog::backdrop{background:var(--bg)}
+.profile-header h2:focus{outline:none}
+.profile-dialog button:focus-visible,.profile-dialog input:focus-visible,.profile-dialog select:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media(min-width:600px){
+ .chat-panel.profile-dialog:not(.profile-mini){
+  inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(460px,calc(100% - 32px));
+  height:min(720px,calc(var(--auth-viewport,100dvh) - 32px));border:1px solid var(--line);border-radius:22px;box-shadow:0 12px 50px #0003;
+ }
+ .profile-dialog:not(.profile-mini)::backdrop{background:#10111444}
+ .chat-panel.profile-dialog.profile-mini{
+  padding:calc(max(var(--safe-top),var(--tg-top,0px)) + 5px) 14px calc(max(var(--safe-bottom),var(--tg-bottom,0px)) + 8px)
+ }
+}
