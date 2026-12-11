@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {db,getProfile,status,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
+import {db,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 export const config={maxDuration:180};
@@ -12,6 +12,7 @@ export default async function handler(req,res){
  const a=db();
  try{
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='bootstrap')return res.json(await bootstrap(a,user));
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
   if(action==='login_history'||action==='bot_logins'){
    await limit(a,user,'login_history',15);
