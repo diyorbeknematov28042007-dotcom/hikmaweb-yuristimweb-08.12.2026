@@ -95,3 +95,16 @@ Gemini model ID: `gemini-3.5-flash-lite`. Owner dashboard quota: 15 RPM, 250000 
 Privacy: free Google services may use prompts/responses for service improvement and prohibit personal, confidential or sensitive information. General legal questions only; web/Mini App confirm each submission; Telegram preview uses /ask followed by a general question. Obvious identifiers are blocked, history and retrieved excerpts are not sent upstream during preview. This heuristic cannot guarantee removal of sensitive data. Do not open this as an unrestricted public legal service before paid-tier privacy review and applicable legal compliance. No attachments or Work generation. Stored conversation history remains viewable; preview does not send previous messages to Google.
 
 Migration 013 and rollback SQL test verified zero-credit settlement, history and Work isolation. Real Gemini API smoke test still requires a signed-in tester using a non-sensitive general question; no paid provider call was made. 
+
+
+## Stage 03 — Menu and service navigation (partial Owner-approved scope)
+
+Approved five service entries: Yuristim AI, Yurist topish, Yuridik izlanish, Interaktiv xizmatlar, Yuristim Campus. Drawer includes new conversation, search, grouped history (Asia/Tashkent), pin/unpin, rename, archive/restore, remove. Mobile drawer occupies up to 85% width (maximum 340px), desktop dock at >=1000px. Preserves Stage 02 chat modes and existing profile panel. UZ/RU/EN navigation. No change to pricing or provider configuration.
+
+Migration 014 is applied to Yuristimweb: account-scoped searchable title/message history, archived read-only chats and soft deletion (hidden and inaccessible via ordinary chat API; retained in DB for existing audit/credit ledger; full retention/purge policy still pending), service-role-only Campus progress. Mutations cannot affect another owner or a running request; archive/delete detaches bot thread. Search returns pages of 100 results.
+
+Campus migrates the existing Yuristimlandingpage/exam catalog and the exact 100-question JPK midterm bank. Includes study navigation, Q&A search, flashcards, self-assessed exam simulation, known/review marks synchronized through the authenticated account, reading/sepia theme and contribution link from the source. Original materials are in Uzbek; they have not been independently verified as current law. Empty subjects/sections are honestly marked unpopulated. Legacy local-only progress is not imported. Study is not AI-powered and uses no AI credits.
+
+Yurist topish and Yuridik izlanish are intentionally service entry screens until Owner approves internal requirements. Interaktiv xizmatlar is also a navigation entry, not a completed calculator implementation; its actual services remain for subsequent work. Bot menu includes Campus and service-specific Mini App URLs; browser OIDC redirect may return to general workspace if login is required. Cloudflare deployment and real device interaction need verification.
+
+SQL rollback tests passed: title/content search, owner isolation, rename, pin, archive, restore, prevention of archived generation, deletion without losing ledger, Campus ownership and permissions. Stage 03 is not closed until Owner acceptance and remaining service scope is agreed. Stage 04 profile work has not started.
