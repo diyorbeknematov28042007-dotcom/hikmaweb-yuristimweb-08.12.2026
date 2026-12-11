@@ -136,3 +136,6 @@ textarea.campus-input{resize:vertical;min-height:110px}
 @media(min-width:1000px){#shell.chat-active.stage3-docked{width:min(100%,1220px);padding-left:320px}.stage3-menu{position:absolute;inset:0 auto auto 0;width:300px;height:calc(var(--auth-viewport,100dvh)*.75);border-radius:0;box-shadow:none;background:var(--soft)}.stage3-menu[open]{gap:9px}.stage3-menu-button[aria-current=page]{background:var(--bg)}}
 @media(max-height:700px){.stage3-menu[open]{overflow-y:auto}.stage3-history{flex:0 0 auto;min-height:100px;overflow:visible}.stage3-nav{gap:1px}.stage3-menu-button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.stage3-menu{animation:none}}
+
+.chat-composer[hidden],.chat-messages[hidden],.chat-disclaimer[hidden],.chat-status[hidden],.chat-error[hidden]{display:none!important}
+#shell.chat-active .chat-screen.stage3-archived-thread:not(.work-pending){grid-template-rows:auto auto minmax(0,1fr) auto auto}
