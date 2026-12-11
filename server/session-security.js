@@ -11,6 +11,7 @@ export async function sessionDeadline(a,user,token){
 export async function verifiedSession(a,session){
  const token=session?.access_token;if(!token)throw Object.assign(Error('expired'),{status:401,code:'session_expired'});
  const q=await a.auth.getUser(token);
+ if(q.error?.status>=500||q.error?.name==='AuthRetryableFetchError')throw Object.assign(Error('auth_unavailable'),{status:503,code:'unavailable'});
  if(q.error||!q.data?.user)throw Object.assign(Error('expired'),{status:401,code:'session_expired'});
  const user=q.data.user,until=await sessionDeadline(a,user.id,token);
  if(!until||until<=Date.now())throw Object.assign(Error('expired'),{status:401,code:'session_expired'});
