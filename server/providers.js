@@ -4,6 +4,7 @@ export const modes=['chat','work'];
 export const validMode=(mode,platform)=>modes.includes(mode)&&(platform!=='bot'||mode==='chat');
 export function calculateCost(config,input,output,cached=0){
  if(![input,output,cached].every(x=>Number.isSafeInteger(x)&&x>=0)||cached>input)throw new GatewayError('invalid_usage',502);
+ if(config.free_preview===true){if(config.provider!=='gemini'||config.mode!=='chat')throw new GatewayError('pricing_unconfigured',503);return {usd:0,credits:0}}
  const a=Number(config.input_usd_per_million),b=Number(config.output_usd_per_million),fx=Number(config.usd_uzs);
  const c=config.cached_input_usd_per_million==null?a:Number(config.cached_input_usd_per_million);
  if(![a,b,fx].every(x=>Number.isFinite(x)&&x>0&&x<1e8)||!Number.isFinite(c)||c<0||c>a)throw new GatewayError('pricing_unconfigured',503);
@@ -18,7 +19,7 @@ export function reservation(config,messages,prompt){
  const bytes=new TextEncoder().encode(prompt+JSON.stringify(messages)).length;
  const input=bytes+messages.length*64+256;
  if(input>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
- return Math.max(1,calculateCost(config,input,Number(config.max_output_tokens)).credits);
+ const cost=calculateCost(config,input,Number(config.max_output_tokens)).credits;return config.free_preview===true?cost:Math.max(1,cost);
 }
 export async function* parseSSE(body){
  if(!body)throw new GatewayError('provider_empty',502);
