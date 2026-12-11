@@ -24,7 +24,7 @@ export async function limit(a,user,action,max=30){
 export async function status(a,user){
  await limit(a,user,'status',60);
  const {balance,pro,modes}=check(await a.rpc('stage21_status',{p_user:user}));
- return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
+ return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,free_preview:m.free_preview===true,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
 }
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).eq('id',id).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
 export async function history(a,user,id,afterId=null){await ownedThread(a,user,id);let query=a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id);
@@ -59,6 +59,12 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  if(thread){await ownedThread(a,user,thread);context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse()}
  if(regenerate){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  let sources=[];try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
+ if(config.free_preview===true){
+  if(body.general_question!==true)throw new GatewayError('free_preview_notice',400);
+  // Never forward history or retrieved excerpts in free preview; only a confirmed, general question.
+  if(/(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text))throw new GatewayError('free_preview_private',400);
+  context=[];sources=[];
+ }
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
  thread=check(await a.rpc('stage2_begin',{p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
@@ -74,7 +80,7 @@ export async function runGeneration(a,user,body,platform,emit,signal){
   settled=true;return {request_id:requestId,conversation_id:thread,status:state,charged:Number(charge),balance:Number(check(await a.rpc('stage2_balance',{p_user:user})))};
  }
  try{
-  check(await a.from('ai_requests').update({pricing_snapshot:{input:config.input_usd_per_million,output:config.output_usd_per_million,cached_input:config.cached_input_usd_per_million,usd_uzs:config.usd_uzs,multiplier:4,max_output_tokens:config.max_output_tokens,max_input_tokens:config.max_input_tokens}}).eq('id',requestId).eq('user_id',user));
+  check(await a.from('ai_requests').update({pricing_snapshot:{free_preview:config.free_preview===true,input:config.input_usd_per_million,output:config.output_usd_per_million,cached_input:config.cached_input_usd_per_million,usd_uzs:config.usd_uzs,multiplier:4,max_output_tokens:config.max_output_tokens,max_input_tokens:config.max_input_tokens}}).eq('id',requestId).eq('user_id',user));
   if(platform==='bot')check(await a.from('bot_threads').upsert({user_id:user,conversation_id:thread},{onConflict:'user_id'}));
   emit({type:'start',request_id:requestId,conversation_id:thread,reserved:reserve});
   const queueDeadline=Date.now()+25000;
