@@ -58,7 +58,7 @@ async function api(act,body={}){
   if(session.expires_at<=Date.now()/1000+30)await refreshSession();
  }
  body={...body,platform:mini?'mini':'web',...(mini&&['login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
- const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',refresh:'expired'})[act]||'failed';
+ const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',refresh:'unavailable'})[act]||'failed';
  return request('/api/auth',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action:act,...body})},fallback)
 }
 async function refreshSession(){if(!session)throw fail('expired');if(!refreshFlight){const before=session;refreshFlight=api('refresh',{refresh_token:before.refresh_token}).then(d=>{if(session===before)save(d.session)}).catch(e=>{if(e.key==='expired'&&session===before)save(null);throw e}).finally(()=>{refreshFlight=null})}return refreshFlight}
@@ -98,7 +98,7 @@ function loading(wait,retry){render('loading','<div class="spinner" role="status
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
  if(mini){if(link){await api('link_mini',{initData:tg.initData})}else{save((await api('telegram_login',{initData:tg.initData})).session)}await loadProfile(recovery);return}
- if(link){if(!session)throw fail('expired');if(session.expires_at<=Date.now()/1000+30)save((await api('refresh',{refresh_token:session.refresh_token})).session);const d=await request('/api/telegram?action=link',{method:'POST',headers:{Authorization:'Bearer '+session.access_token}},'tgFailed');const url=new URL(d.url);if(url.origin!=='https://oauth.telegram.org')throw fail('tgFailed');location.assign(url.href)}
+ if(link){if(!session)throw fail('expired');if(session.expires_at<=Date.now()/1000+30)await refreshSession();const d=await request('/api/telegram?action=link',{method:'POST',headers:{Authorization:'Bearer '+session.access_token}},'tgFailed');const url=new URL(d.url);if(url.origin!=='https://oauth.telegram.org')throw fail('tgFailed');location.assign(url.href)}
  else location.assign('/api/telegram?action=start');
  navigationTimer=setTimeout(()=>{if(current?.kind==='loading'){recovery();setError('timeout');setBusy(false)}},25000);
 }
@@ -120,7 +120,7 @@ async function chatToken(){
 function welcome(){
  if(disposeChat){disposeChat();disposeChat=null;}
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
- disposeChat=mountChat({root:screen,token:chatToken,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
+ disposeChat=mountChat({root:screen,token:chatToken,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onSessionExpired:()=>{save(null);setPending(false);credentials(false);setError('expired')},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
 }
 const diagnostic={callback_cookie:'TG-01',callback_state:'TG-02',token_exchange:'TG-03',token_format:'TG-04',jwks:'TG-05',signature:'TG-06',issuer:'TG-07',audience:'TG-08',expiry:'TG-09',telegram_id:'TG-10',link_profile:'TG-11',lookup_profile:'TG-12',session_issue:'TG-13',configuration:'TG-14'};
 async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'null')}catch{save(null)}
@@ -131,7 +131,6 @@ async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'nul
  if(result==='unlinked'){credentials(false);setError('unlinked');return}
  if(result==='linked'&&!session){credentials(false);setError('resumeLogin');return}
  if(mini){
-  if(session&&pendingOwner===session.user?.id){await loadProfile(()=>credentials(false));return}
   loading(false,home);
   try{const d=await api('mini_resume');if(d.session)save(d.session);else if(d.existing&&session)save({...session,yuristim_expires_at:d.session_expires_at});else throw fail('expired');await loadProfile(()=>credentials(false));return}
   catch(e){if(['unlinked','miniSignedOut'].includes(e.key)){save(null);home();return}if(e.key==='miniReopen'||e.key==='expired'){save(null);credentials(false);setError(e.key);return}throw e}
