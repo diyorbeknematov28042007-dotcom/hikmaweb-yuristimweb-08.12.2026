@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {randomBytes,createHash,createHmac,timingSafeEqual,createPublicKey,verify} from 'node:crypto';
+import {sessionId,sessionDeadline,verifiedSession,recordLogin} from '../server/session-security.js';
 const random=()=>randomBytes(32).toString('base64url');
 const sign=s=>createHmac('sha256',process.env.TELEGRAM_OIDC_CLIENT_SECRET).update(s).digest('base64url');
 const seal=o=>{const s=Buffer.from(JSON.stringify(o)).toString('base64url');return s+'.'+sign(s)};
@@ -21,9 +22,9 @@ if(!lim.data)return res.status(429).json({error:'Juda ko‘p urinish'});
 if(action==='start'&&req.method!=='GET')return res.status(405).end();
 if(action==='callback'&&req.method!=='GET')return res.status(405).end();
 if(action==='start'||action==='link'){
-let uid=null;
-if(action==='link'){if(req.method!=='POST')return res.status(405).end();const u=await a.auth.getUser(String(req.headers.authorization||'').replace(/^Bearer /,''));if(u.error||!u.data.user)return res.status(401).end();uid=u.data.user.id}
-const state=random(),verifier=random();res.setHeader('Set-Cookie',cookie('tg_flow',seal({state,verifier,uid,exp:Date.now()+600000}),600));
+let uid=null,sid=null;
+if(action==='link'){if(req.method!=='POST')return res.status(405).end();const bearer=String(req.headers.authorization||'').replace(/^Bearer /,'');const u=await a.auth.getUser(bearer);if(u.error||!u.data.user||!await sessionDeadline(a,u.data.user.id,bearer))return res.status(401).end();uid=u.data.user.id;sid=sessionId(bearer)}
+const state=random(),verifier=random();res.setHeader('Set-Cookie',cookie('tg_flow',seal({state,verifier,uid,sid,exp:Date.now()+600000}),600));
 const url='https://oauth.telegram.org/auth?'+new URLSearchParams({client_id:id,redirect_uri:redirect,response_type:'code',scope:'openid profile',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});
 return action==='link'?res.json({url}):res.redirect(302,url);
 }
@@ -45,13 +46,13 @@ stage='audience';const audiences=Array.isArray(claims.aud)?claims.aud:[claims.au
 stage='expiry';if(!Number.isFinite(claims.exp)||claims.exp<=Date.now()/1000)throw Error();
 stage='telegram_id';const telegramId=typeof claims.id==='string'&&/^\d+$/.test(claims.id)?Number(claims.id):claims.id;
 if(!Number.isSafeInteger(telegramId)||telegramId<=0)throw Error();
-if(flow.uid){stage='link_profile';const q=await a.from('profiles').update({telegram_id:telegramId,telegram_linked_at:new Date().toISOString()}).eq('id',flow.uid).is('telegram_id',null).select('id');if(q.error)throw Error();if(!q.data.length){const existing=await a.from('profiles').select('telegram_id').eq('id',flow.uid).single();if(existing.error||String(existing.data.telegram_id)!==String(telegramId))throw Error()}return res.redirect(302,base+'/?telegram=linked')}
-stage='lookup_profile';const q=await a.from('profiles').select('username').eq('telegram_id',telegramId).maybeSingle();if(q.error)throw Error();if(!q.data)return res.redirect(302,base+'/?telegram=unlinked');
+if(flow.uid){stage='link_profile';if(!flow.sid)throw Error();const active=await a.rpc('stage5_session_deadline',{p_user:flow.uid,p_session:flow.sid});if(active.error||!active.data)throw Error();const q=await a.from('profiles').update({telegram_id:telegramId,telegram_linked_at:new Date().toISOString()}).eq('id',flow.uid).is('telegram_id',null).select('id');if(q.error)throw Error();if(!q.data.length){const existing=await a.from('profiles').select('telegram_id').eq('id',flow.uid).single();if(existing.error||String(existing.data.telegram_id)!==String(telegramId))throw Error()}return res.redirect(302,base+'/?telegram=linked')}
+stage='lookup_profile';const q=await a.from('profiles').select('id,username').eq('telegram_id',telegramId).maybeSingle();if(q.error)throw Error();if(!q.data)return res.redirect(302,base+'/?telegram=unlinked');
 stage='session_issue';const l=await a.auth.admin.generateLink({type:'magiclink',email:q.data.username+'@accounts.yuristim.invalid'});if(l.error)throw Error();
-res.setHeader('Set-Cookie',[cookie('tg_flow','',0),cookie('tg_exchange',seal({hash:l.data.properties.hashed_token,exp:Date.now()+60000}),60)]);
+res.setHeader('Set-Cookie',[cookie('tg_flow','',0),cookie('tg_exchange',seal({hash:l.data.properties.hashed_token,uid:q.data.id,exp:Date.now()+60000}),60)]);
 return res.redirect(302,base+'/?telegram=success');
 }
-if(action==='exchange'&&req.method==='POST'){stage='session_exchange';const x=unseal(read(req,'tg_exchange'));res.setHeader('Set-Cookie',cookie('tg_exchange','',0));const q=await c.auth.verifyOtp({token_hash:x.hash,type:'email'});if(q.error||!q.data.session)throw Error();return res.json({session:q.data.session})}
+if(action==='exchange'&&req.method==='POST'){stage='session_exchange';const x=unseal(read(req,'tg_exchange'));res.setHeader('Set-Cookie',cookie('tg_exchange','',0));const q=await c.auth.verifyOtp({token_hash:x.hash,type:'email'});if(q.error||!q.data.session||q.data.user?.id!==x.uid)throw Error();const s=await verifiedSession(a,q.data.session);await recordLogin(a,s,'telegram_oidc','web');return res.json({session:s})}
 return res.status(400).json({error:'Noma’lum amal'});
 }catch{console.warn('Telegram OIDC failed',{stage});if(req.query.action==='callback'){res.setHeader('Set-Cookie',cookie('tg_flow','',0));return res.redirect(302,'/?telegram=error&reason='+encodeURIComponent(stage))}return res.status(400).json({error:'Telegram tasdiqlanmadi. Qayta urinib ko‘ring.'})}
 }
