@@ -15,8 +15,25 @@ export default async function handler(req,res){
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
   if(action==='list'){
    await limit(a,user,'list',60);
-   const q=await a.from('ai_conversations').select('id,title,updated_at').eq('user_id',user).order('updated_at',{ascending:false}).limit(100);
+   const query=typeof b.query==='string'?b.query.trim().slice(0,120):'';const offset=Number.isInteger(b.offset)?Math.max(0,Math.min(b.offset,10000)):0;
+   const q=await a.rpc('stage3_list',{p_user:user,p_query:query,p_archived:b.archived===true,p_offset:offset});
    if(q.error)throw new GatewayError('database_error',503);return res.json({conversations:q.data});
+  }
+  if(action==='conversation_mutate'){
+   await limit(a,user,'conversation_mutate',30);
+   if(typeof b.conversation_id!=='string'||!/^[-0-9a-f]{36}$/i.test(b.conversation_id)||!['rename','pin','unpin','archive','restore','delete'].includes(b.operation))throw new GatewayError('invalid_request');
+   const q=await a.rpc('stage3_mutate',{p_user:user,p_thread:b.conversation_id,p_action:b.operation,p_title:typeof b.title==='string'?b.title:null});
+   if(q.error){const code=['thread_not_found','request_in_progress','invalid_request'].includes(q.error.message)?q.error.message:'database_error';throw new GatewayError(code,code==='thread_not_found'?404:code==='request_in_progress'?409:code==='invalid_request'?400:503)}return res.json(q.data);
+  }
+  if(action==='campus_progress'||action==='campus_mark'){
+   await limit(a,user,'campus',90);
+   if(action==='campus_mark'){
+    if(!Number.isInteger(b.question_id)||b.question_id<1||b.question_id>100||!['known','review'].includes(b.mark))throw new GatewayError('invalid_request');
+    const q=await a.from('campus_progress').upsert({user_id:user,bank:'jpk-midterm-v1',question_id:b.question_id,mark:b.mark,updated_at:new Date().toISOString()},{onConflict:'user_id,bank,question_id'});
+    if(q.error)throw new GatewayError('database_error',503);return res.json({ok:true});
+   }
+   const q=await a.from('campus_progress').select('question_id,mark').eq('user_id',user).eq('bank','jpk-midterm-v1');
+   if(q.error)throw new GatewayError('database_error',503);return res.json({marks:q.data});
   }
   if(action==='history'){await limit(a,user,'history',60);return res.json({messages:await history(a,user,b.conversation_id,b.after_id??null)})}
   if(action==='cancel'){
