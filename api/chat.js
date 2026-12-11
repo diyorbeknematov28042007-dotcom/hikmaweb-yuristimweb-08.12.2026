@@ -13,6 +13,34 @@ export default async function handler(req,res){
  try{
   const p=await getProfile(a,req,b,bot),user=p.id;
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
+  if(action==='profile_summary'){
+   await limit(a,user,'profile_summary',30);
+   const q=await a.rpc('stage4_profile',{p_user:user});
+   if(q.error)throw new GatewayError('database_error',503);return res.json(q.data);
+  }
+  if(action==='profile_preferences'){
+   await limit(a,user,'profile_preferences',20);
+   const patch={};
+   if(b.language!==undefined){if(!['uz','ru','en'].includes(b.language))throw new GatewayError('invalid_request',400);patch.preferred_language=b.language}
+   if(b.theme!==undefined){if(!['light','dark','system'].includes(b.theme))throw new GatewayError('invalid_request',400);patch.preferred_theme=b.theme}
+   if(b.display_name!==undefined){if(typeof b.display_name!=='string'||!b.display_name.trim()||b.display_name.trim().length>100)throw new GatewayError('invalid_request',400);patch.display_name=b.display_name.trim()}
+   if(!Object.keys(patch).length)throw new GatewayError('invalid_request',400);
+   const q=await a.from('profiles').update(patch).eq('id',user);if(q.error)throw new GatewayError('database_error',503);return res.json({ok:true});
+  }
+  if(action==='credit_history'){
+   await limit(a,user,'credit_history',30);
+   const offset=Number.isInteger(b.offset)?Math.max(0,Math.min(b.offset,10000)):0;
+   let q=a.from('credit_events').select('id,kind,amount,balance_delta,created_at,request_id').eq('user_id',user);
+   if(b.kind!==undefined){if(!['grant','reserve','charge','refund','expire'].includes(b.kind))throw new GatewayError('invalid_request',400);q=q.eq('kind',b.kind)}
+   const out=await q.order('id',{ascending:false}).range(offset,offset+49);if(out.error)throw new GatewayError('database_error',503);return res.json({events:out.data});
+  }
+  if(action==='usage_history'){
+   await limit(a,user,'usage_history',30);
+   const offset=Number.isInteger(b.offset)?Math.max(0,Math.min(b.offset,10000)):0;
+   let q=a.from('ai_requests').select('id,mode,platform,status,charged,created_at,finished_at').eq('user_id',user);
+   if(b.mode!==undefined){if(!['chat','work'].includes(b.mode))throw new GatewayError('invalid_request',400);q=q.eq('mode',b.mode)}
+   const out=await q.order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+49);if(out.error)throw new GatewayError('database_error',503);return res.json({requests:out.data});
+  }
   if(action==='list'){
    await limit(a,user,'list',60);
    const query=typeof b.query==='string'?b.query.trim().slice(0,120):'';const offset=Number.isInteger(b.offset)?Math.max(0,Math.min(b.offset,10000)):0;
