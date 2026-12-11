@@ -59,3 +59,17 @@
 @media(max-width:350px){.chat-header{gap:4px}.chat-mode{padding:7px 9px}.chat-controls .chat-icon,.chat-send{width:40px;flex-basis:40px}}
 @media(max-height:430px){#shell.chat-active{padding-bottom:max(calc(var(--auth-viewport,100dvh)/4),var(--safe-bottom))}.chat-disclaimer{display:none}.chat-screen{gap:4px}.chat-status{font-size:10px}.chat-empty img{width:45px}.chat-empty h1{font-size:16px}.chat-empty{min-height:50px}}
 @media(prefers-reduced-motion:reduce){.chat-message.assistant .chat-content:empty:after,.chat-icon.recording{animation:none}}
+
+/* Temporary Work workspace; animated, not a false loading screen. */
+.chat-work-pending[hidden],.work-pending .chat-messages,.work-pending .chat-composer,.work-pending .chat-disclaimer,.work-pending .chat-error{display:none!important}
+#shell.chat-active .chat-screen.work-pending{grid-template-rows:auto auto minmax(0,1fr)}
+.chat-work-pending{min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px 8px;text-align:center}
+.chat-work-art{position:relative;display:grid;place-items:center;width:clamp(68px,14dvh,108px);aspect-ratio:1;border-radius:28px;background:var(--soft);border:1px solid var(--line);flex-shrink:0;isolation:isolate}
+.chat-work-art:before{content:'';position:absolute;inset:-5px;border:2px solid transparent;border-top-color:var(--brand);border-radius:32px;animation:workspace-orbit 2.5s linear infinite}
+.chat-work-art img{width:62%;height:auto;animation:workspace-breathe 2.5s ease-in-out infinite}
+.chat-work-pending h1{font-size:clamp(17px,4.8vw,25px);max-width:28ch;line-height:1.25;margin:0;color:var(--fg);letter-spacing:-.35px}
+.chat-work-pending p{font-size:13px;line-height:1.4;color:var(--muted);margin:0}
+.chat-work-back{width:auto;max-width:100%;text-align:center;margin:3px 0 0}
+@keyframes workspace-orbit{to{transform:rotate(360deg)}}
+@keyframes workspace-breathe{50%{transform:scale(.91);opacity:.7}}
+@media(prefers-reduced-motion:reduce){.chat-work-art:before,.chat-work-art img{animation:none}}
