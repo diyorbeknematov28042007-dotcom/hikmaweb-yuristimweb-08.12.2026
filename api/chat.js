@@ -8,11 +8,16 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
  const b=req.body||{},action=b.action;
- const bot=['bot_message','bot_new','bot_status'].includes(action);
+ const bot=['bot_message','bot_new','bot_status','bot_logins'].includes(action);
  const a=db();
  try{
   const p=await getProfile(a,req,b,bot),user=p.id;
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
+  if(action==='login_history'||action==='bot_logins'){
+   await limit(a,user,'login_history',15);
+   const out=await a.from('login_events').select('method,platform,created_at,notification').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
+   if(out.error)throw new GatewayError('database_error',503);return res.json({events:out.data});
+  }
   if(action==='profile_summary'){
    await limit(a,user,'profile_summary',30);
    const q=await a.rpc('stage4_profile',{p_user:user});
