@@ -3,7 +3,7 @@ import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
-import {sessionDeadline} from './session-security.js';
+import {sessionId} from './session-security.js';
 export const db=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
@@ -15,22 +15,18 @@ export function botAuthorized(req){
 export async function getProfile(a,req,body,bot=false){
  let p;
  if(bot){if(!botAuthorized(req))throw new GatewayError('unauthorized',403);if(!Number.isSafeInteger(body.telegram_id)||body.telegram_id<=0)throw new GatewayError('invalid_request');p=check(await a.from('profiles').select('id,display_name,onboarding_completed').eq('telegram_id',body.telegram_id).maybeSingle())}
- else{const header=String(req.headers.authorization||'');if(!header.startsWith('Bearer '))throw new GatewayError('unauthorized',401);const u=await a.auth.getUser(header.slice(7));if(u.error||!u.data.user)throw new GatewayError('unauthorized',401);if(!await sessionDeadline(a,u.data.user.id,header.slice(7)))throw new GatewayError('session_expired',401);p=check(await a.from('profiles').select('id,display_name,onboarding_completed').eq('id',u.data.user.id).maybeSingle())}
+ else{const header=String(req.headers.authorization||'');if(!header.startsWith('Bearer '))throw new GatewayError('unauthorized',401);const u=await a.auth.getUser(header.slice(7));if(u.error?.status>=500||u.error?.name==='AuthRetryableFetchError')throw new GatewayError('unavailable',503);if(u.error||!u.data.user)throw new GatewayError('unauthorized',401);const sid=sessionId(header.slice(7));if(!sid)throw new GatewayError('session_expired',401);const result=check(await a.rpc('stage52_authorize',{p_user:u.data.user.id,p_session:sid}));if(!result?.deadline)throw new GatewayError('session_expired',401);p=result.profile}
  if(!p?.onboarding_completed)throw new GatewayError('profile_incomplete',403);return p;
 }
 export async function limit(a,user,action,max=30){
  const ok=check(await a.rpc('take_auth_rate_limit',{p_bucket:'stage2:'+user+':'+action,p_limit:max,p_seconds:60}));
  if(!ok)throw new GatewayError('rate_limited',429);
 }
-export async function status(a,user){
- await limit(a,user,'status',60);
- const {balance,pro,modes}=check(await a.rpc('stage21_status',{p_user:user}));
- return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,free_preview:m.free_preview===true,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))};
-}
+export function formatStatus({balance,pro,modes}){return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,free_preview:m.free_preview===true,enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))}}
+export async function status(a,user){await limit(a,user,'status',60);return formatStatus(check(await a.rpc('stage21_status',{p_user:user})))}
+export async function bootstrap(a,user){await limit(a,user,'bootstrap',30);const b=check(await a.rpc('stage52_bootstrap',{p_user:user}));return {...b,status:formatStatus(b.status)}}
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at,archived_at').eq('user_id',user).eq('id',id).is('deleted_at',null).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
-export async function history(a,user,id,afterId=null){await ownedThread(a,user,id);let query=a.from('ai_messages').select('id,role,content,mode,request_id,created_at').eq('conversation_id',id);
- if(afterId!==null){if(!/^\d{1,18}$/.test(String(afterId)))throw new GatewayError('invalid_request');return check(await query.gt('id',String(afterId)).order('id',{ascending:true}).limit(200))}
- const rows=check(await query.order('id',{ascending:false}).limit(200));return rows.reverse()}
+export async function history(a,user,id,afterId=null){if(!uuid(id)||afterId!==null&&!/^\d{1,18}$/.test(String(afterId)))throw new GatewayError('invalid_request');return check(await a.rpc('stage52_history',{p_user:user,p_thread:id,p_after:afterId===null?null:String(afterId)}))}
 export async function botThread(a,user){
  const row=check(await a.from('bot_threads').select('conversation_id').eq('user_id',user).maybeSingle());
  return row?.conversation_id||null;
