@@ -1,0 +1,24 @@
+begin;
+do $$declare u uuid:=gen_random_uuid();v uuid:=gen_random_uuid();a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();j uuid:=gen_random_uuid();k uuid:=gen_random_uuid();m uuid:=gen_random_uuid();x jsonb;begin
+insert into auth.users(id,email) values(u,'stage511-test-'||u||'@accounts.yuristim.invalid'),(v,'stage511-test-'||v||'@accounts.yuristim.invalid');
+insert into public.profiles(id,username,display_name,telegram_id,telegram_linked_at) values(u,'test_'||replace(u::text,'-',''),'Synthetic',900000071000000+floor(random()*1000000)::bigint,now()),(v,'test_'||replace(v::text,'-',''),'Synthetic',900000072000000+floor(random()*1000000)::bigint,now());
+insert into auth.sessions(id,user_id,created_at,updated_at) values(a,u,now(),now()),(b,v,now(),now());
+if public.stage511_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true)<>'disabled' then raise exception 'default gate';end if;
+update public.workspace_queue_config set enabled=true,last_poll_at=now();
+if public.stage511_enqueue(u,b,j,null,'chat','web','uz','Synthetic question',true)<>'unauthorized' then raise exception 'wrong session';end if;
+if public.stage511_enqueue(u,a,j,null,'work','web','uz','Synthetic question',true)<>'mode_unavailable' then raise exception 'disabled work';end if;
+if public.stage511_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',false)<>'mode_unavailable' then raise exception 'consent';end if;
+if public.stage511_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true)<>'queued' then raise exception 'enqueue';end if;
+if public.stage511_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true)<>'duplicate' or public.stage511_enqueue(u,a,k,null,'chat','web','uz','Synthetic question',true)<>'busy' then raise exception 'dedup or busy';end if;
+if public.stage511_cancel(v,j) then raise exception 'foreign cancel';end if;
+x:=public.stage511_claim();if x->>'id'<>j::text then raise exception 'claim';end if;
+if public.stage511_claim() is not null then raise exception 'parallel';end if;
+if not public.stage511_finish(j,'completed',null,null) then raise exception 'finish';end if;
+if exists(select 1 from public.workspace_jobs where id=j and question is not null) then raise exception 'payload cleanup';end if;
+if public.stage511_enqueue(u,a,k,null,'chat','mini','uz','Synthetic question',true)<>'queued' then raise exception 'second enqueue';end if;
+if not public.stage511_cancel(u,k) then raise exception 'own cancel';end if;
+if public.stage511_enqueue(v,b,m,null,'chat','web','uz','Synthetic question',true)<>'queued' then raise exception 'other user';end if;
+insert into public.revoked_app_sessions(session_id,user_id,expires_at) values(b,v,now()+interval '24 hours');
+x:=public.stage511_claim();if x is not null or not exists(select 1 from public.workspace_jobs where id=m and state='cancelled' and question is null) then raise exception 'revoked session';end if;
+if has_function_privilege('authenticated','public.stage511_enqueue(uuid,uuid,uuid,uuid,text,text,text,text,boolean)','EXECUTE') or has_table_privilege('anon','public.workspace_jobs','SELECT') then raise exception 'grants';end if;
+end$$;rollback;select 'Workspace disabled gate, mode/consent, owner/session, deduplication, claim, cancellation and cleanup verified' as result;
