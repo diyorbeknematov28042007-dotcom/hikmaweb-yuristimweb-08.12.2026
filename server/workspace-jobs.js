@@ -12,11 +12,11 @@ export async function drainWorkspaceJob(a,{generate=runGeneration}={}){
   if(session.error)throw new GatewayError('database_error',503);
   if(!session.data){state='cancelled';code='session_expired'}
   else{
-   const result=await generate(a,j.user_id,{request_id:j.id,conversation_id:j.conversation_id,mode:j.mode,lang:j.lang,text:j.question,general_question:j.general_question},j.platform,()=>{},undefined);
+   const result=await generate(a,j.user_id,{request_id:j.id,conversation_id:j.conversation_id,mode:j.mode,lang:j.lang,text:j.question,general_question:j.general_question},j.platform,()=>{},undefined,{durable:true});
    state=result.status==='completed'?'completed':result.status==='cancelled'?'cancelled':'failed';
    thread=result.conversation_id||null;
   }
- }catch(e){code=typeof e?.code==='string'&&/^[a-z_]{1,64}$/.test(e.code)?e.code:'failed'}
+ }catch(e){if(e?.code==='cancelled')state='cancelled';code=typeof e?.code==='string'&&/^[a-z_]{1,64}$/.test(e.code)?e.code:'failed'}
  // The durable request may exist even if a response was lost.
  if(state!=='completed'){
   const result=await a.from('ai_requests').select('conversation_id,status').eq('id',j.id).eq('user_id',j.user_id).maybeSingle();
