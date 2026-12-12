@@ -33,7 +33,7 @@ export async function drainBotJob(a,{generate=runGeneration,deliver=deliverBotAn
   if(!await linked(a,j))code='telegram_account_mismatch';
   else{
    const thread=await botThread(a,j.user_id);
-   try{const result=await generate(a,j.user_id,{request_id:j.id,conversation_id:thread,mode:'chat',lang:j.lang,text:j.question,general_question:true},'bot',()=>{},undefined);
+   try{const result=await generate(a,j.user_id,{request_id:j.id,conversation_id:thread,mode:'chat',lang:j.lang,text:j.question,general_question:true},'bot',()=>{},undefined,{durable:true});
     if(result.status==='completed'){state='completed';text=result.text||t.failed}else{code='cancelled';text=t.failed}
    }catch(e){code=safeCode(e);text=failureText(t,code)}
    if(text)try{delivery=await deliver(a,j,text)}catch{delivery='unknown'}
