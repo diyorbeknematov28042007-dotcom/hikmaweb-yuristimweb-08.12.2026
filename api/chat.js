@@ -56,6 +56,12 @@ export default async function handler(req,res){
    return res.json({jobs:q.data});
   }
   if(action==='workspace_enqueue'){
+   const canary=b.canary===true;
+   if(canary){
+    const owner=await a.from('profiles').select('telegram_id').eq('id',user).single();
+    if(owner.error)throw new GatewayError('database_error',503);
+    if(!isOpsAdmin(Number(owner.data.telegram_id)))throw new GatewayError('unauthorized',403);
+   }
    await limit(a,user,'workspace_enqueue',10);
    const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
    if(!uuid(b.request_id)||b.conversation_id!=null&&!uuid(b.conversation_id)||!['chat','work'].includes(b.mode)||!['web','mini'].includes(b.platform)||!['uz','ru','en'].includes(b.lang)||typeof b.text!=='string'||!b.text.trim()||b.text.length>(b.mode==='chat'?12000:100000)||b.regenerate===true)throw new GatewayError('invalid_request');
@@ -65,15 +71,18 @@ export default async function handler(req,res){
    if(cfg.data.free_preview&&b.general_question!==true)throw new GatewayError('free_preview_notice',400);
    if(cfg.data.free_preview&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
    const sid=sessionId(String(req.headers.authorization||'').slice(7));if(!sid)throw new GatewayError('session_expired',401);
-   const q=await a.rpc('stage511_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true});
+   const q=await a.rpc('stage512_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true,p_canary:canary});
    if(q.error)throw new GatewayError('database_error',503);
    return res.json({state:q.data});
   }
   if(action==='workspace_jobs'){
    await limit(a,user,'workspace_jobs',30);
-   const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,created_at,started_at,finished_at,error_code').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
-   const config=await a.from('workspace_queue_config').select('enabled').single();
-   if(q.error||config.error)throw new GatewayError('database_error',503);return res.json({jobs:q.data,enabled:config.data.enabled});
+   const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,created_at,started_at,finished_at,error_code,ai_conversations(archived_at,deleted_at)').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
+   const config=await a.from('workspace_queue_config').select('enabled,canary_enabled').single();
+   if(q.error||config.error)throw new GatewayError('database_error',503);
+   let canary=false;
+   if(config.data.canary_enabled){const owner=await a.from('profiles').select('telegram_id').eq('id',user).single();if(owner.error)throw new GatewayError('database_error',503);canary=isOpsAdmin(Number(owner.data.telegram_id))}
+   return res.json({jobs:q.data,enabled:config.data.enabled,canary});
   }
   if(action==='workspace_cancel'){
    await limit(a,user,'workspace_cancel',15);
