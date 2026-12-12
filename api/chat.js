@@ -2,6 +2,7 @@ import {observeRequest,observeStreamError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,containsPreviewPrivateData,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {drainBotJob} from '../server/bot-jobs.js';
+import {drainOpsAlert} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 export const config={maxDuration:180};
@@ -14,6 +15,10 @@ export default async function handler(req,res){
  const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs'].includes(action);
  const a=db();
  try{
+  if(action==='ops_alert_drain'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   return res.json(await drainOpsAlert(a));
+  }
   if(action==='bot_drain'){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainBotJob(a));
