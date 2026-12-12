@@ -313,3 +313,5 @@ textarea.campus-input{resize:vertical;min-height:110px}
 }
 
 .chat-older{align-self:center;min-height:40px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--fg);padding:8px 14px;font:inherit;font-size:12px;flex-shrink:0}.chat-older:disabled{opacity:.6}
+
+.profile-telegram-value{min-width:0;overflow-wrap:anywhere;flex:1}.profile-telegram-value strong{display:block;user-select:text;-webkit-user-select:text}
