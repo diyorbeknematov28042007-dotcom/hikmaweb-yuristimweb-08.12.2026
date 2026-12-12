@@ -1,6 +1,7 @@
 import {observeRequest,observeStreamError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
-import {db,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
+import {db,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
+import {drainBotJob} from '../server/bot-jobs.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 export const config={maxDuration:180};
@@ -10,10 +11,27 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
  const b=req.body||{},action=b.action;
- const bot=['bot_message','bot_new','bot_status','bot_logins'].includes(action);
+ const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs'].includes(action);
  const a=db();
  try{
+  if(action==='bot_drain'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   return res.json(await drainBotJob(a));
+  }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='bot_enqueue'){
+   await limit(a,user,'bot_enqueue',12);
+   if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
+   const q=await a.rpc('stage56_enqueue',{p_user:user,p_telegram:b.telegram_id,p_update:b.update_id,p_question:b.text,p_lang:b.lang});
+   if(q.error)throw new GatewayError('database_error',503);
+   return res.json({state:q.data});
+  }
+  if(action==='bot_jobs'){
+   await limit(a,user,'bot_jobs',15);
+   const q=await a.from('bot_jobs').select('state,delivery,created_at,finished_at').eq('user_id',user).order('created_at',{ascending:false}).limit(5);
+   if(q.error)throw new GatewayError('database_error',503);
+   return res.json({jobs:q.data});
+  }
   if(action==='bootstrap')return res.json(await bootstrap(a,user));
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
   if(action==='login_history'||action==='bot_logins'){
@@ -84,7 +102,7 @@ export default async function handler(req,res){
    const q=await a.rpc('stage2_cancel',{p_user:user,p_request:b.request_id});
    if(q.error)throw new GatewayError('invalid_request');if(q.data)notifyCancellation(user,b.request_id);return res.json({cancelled:q.data});
   }
-  if(action==='bot_new'){await limit(a,user,'new',20);await clearBotThread(a,user);return res.json({ok:true})}
+  if(action==='bot_new'){await limit(a,user,'new',20);const q=await a.from('bot_jobs').select('id').eq('user_id',user).in('state',['queued','running']).limit(1);if(q.error)throw new GatewayError('database_error',503);if(q.data?.length)throw new GatewayError('request_in_progress',409);await clearBotThread(a,user);return res.json({ok:true})}
   if(action==='bot_message'){
    if(!await claimBotUpdate(a,user,b.update_id))return res.json({duplicate:true});
    const thread=await botThread(a,user);
