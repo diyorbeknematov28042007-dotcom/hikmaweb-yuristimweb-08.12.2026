@@ -2,7 +2,7 @@
 export function observeRequest(res,area,action,{clock=Date.now,logger=console,sample=Math.random}={}){
  const start=clock();let emitted=false;
  const safeArea=['auth','chat','telegram','bot'].includes(area)?area:'other';
- const allowed=new Set(['register','username_available','login','telegram_login','mini_resume','refresh','profile','name','link_mini','logout','change_password','active_sessions','revoke_sessions','recovery_status','recover_password','bootstrap','status','list','history','history_before','conversation_mutate','profile_summary','profile_preferences','credit_history','usage_history','login_history','campus_progress','campus_mark','generate','cancel','bot_message','bot_new','bot_status','bot_logins']);
+ const allowed=new Set(['register','username_available','login','telegram_login','mini_resume','refresh','profile','name','link_mini','logout','change_password','active_sessions','revoke_sessions','recovery_status','recover_password','bootstrap','status','list','history','history_before','conversation_mutate','profile_summary','profile_preferences','credit_history','usage_history','login_history','campus_progress','campus_mark','generate','cancel','bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_drain','bot_jobs']);
  const safeAction=allowed.has(action)?action:'unknown';
  function finish(aborted){
   if(emitted)return;emitted=true;
