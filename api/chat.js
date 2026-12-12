@@ -59,7 +59,7 @@ export default async function handler(req,res){
   }
   if(action==='bot_jobs'){
    await limit(a,user,'bot_jobs',15);
-   const q=await a.from('bot_jobs').select('state,delivery,created_at,finished_at').eq('user_id',user).order('created_at',{ascending:false}).limit(5);
+   const q=await a.from('bot_jobs').select('state,delivery,created_at,finished_at,cancel_requested,error_code').eq('user_id',user).order('created_at',{ascending:false}).limit(5);
    if(q.error)throw new GatewayError('database_error',503);
    return res.json({jobs:q.data});
   }
