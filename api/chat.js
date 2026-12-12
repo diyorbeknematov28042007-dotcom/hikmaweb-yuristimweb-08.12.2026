@@ -15,6 +15,16 @@ export default async function handler(req,res){
  const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs'].includes(action);
  const a=db();
  try{
+  if(action==='ops_check'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   const id=String(process.env.OPS_ADMIN_CHAT_ID||'');
+   if(!/^[1-9][0-9]{0,15}$/.test(id)||!Number.isSafeInteger(b.telegram_id)||String(b.telegram_id)!==id)throw new GatewayError('unauthorized',403);
+   const q=await a.from('ops_incidents').select('code,active,affected_count,checked_at').order('code');
+   const bot=await a.from('bot_queue_config').select('enabled,last_poll_at').single();
+   if(q.error||bot.error)throw new GatewayError('database_error',503);
+   const checked=q.data.map(x=>Date.parse(x.checked_at)).filter(Number.isFinite);
+   return res.json({active:q.data.filter(x=>x.active).length,checked_at:checked.length?new Date(Math.min(...checked)).toISOString():null,queue_enabled:bot.data.enabled,consumer_recent:Date.now()-Date.parse(bot.data.last_poll_at)<180000});
+  }
   if(action==='ops_alert_drain'){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainOpsAlert(a));
