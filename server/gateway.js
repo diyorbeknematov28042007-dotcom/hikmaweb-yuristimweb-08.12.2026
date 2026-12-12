@@ -57,16 +57,22 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  if(!config.enabled||!config.model||!(config.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
  const capacity=check(await a.from('ai_capacity').select('enabled').eq('provider',config.provider).single());
  if(!capacity.enabled)throw new GatewayError('capacity_unconfigured',503);
+ const preview=config.free_preview===true;
+ if(preview&&body.general_question!==true)throw new GatewayError('free_preview_notice',400);
+ if(preview&&!regenerate&&containsPreviewPrivateData(text))throw new GatewayError('free_preview_private',400);
  let context=[];
- if(thread){await ownedThread(a,user,thread);context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse()}
- if(regenerate){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
- let sources=[];try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
- if(config.free_preview===true){
-  if(body.general_question!==true)throw new GatewayError('free_preview_notice',400);
-  // Never forward history or retrieved excerpts in free preview; only a confirmed, general question.
-  if(containsPreviewPrivateData(text))throw new GatewayError('free_preview_private',400);
-  context=[];sources=[];
+ if(thread){
+  await ownedThread(a,user,thread);
+  if(!preview)context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse();
+  else if(regenerate){
+   const last=check(await a.from('ai_messages').select('content').eq('conversation_id',thread).eq('role','user').order('id',{ascending:false}).limit(1).maybeSingle());
+   if(!last)throw new GatewayError('invalid_regeneration');text=last.content;
+  }
  }
+ if(regenerate&&!preview){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
+ if(preview&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
+ let sources=[];
+ if(!preview)try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
  thread=check(await a.rpc('stage2_begin',{p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
