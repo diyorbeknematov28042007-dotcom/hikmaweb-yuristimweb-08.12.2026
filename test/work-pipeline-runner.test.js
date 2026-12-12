@@ -41,19 +41,19 @@ test('cancellation after final stream event prevents successful settlement',asyn
  assert.equal(s.p_actual,1);assert.equal(s.p_text,null);
 });
 
-test('Work source registry excludes stale, future, inactive and nonofficial evidence',async()=>{
+test('Work retrieves fresh approved document evidence only, without SQL registry',async()=>{
  const now=Date.parse('2026-12-12T00:00:00Z');
- const good={title:'Synthetic legal source',article:'1',official_url:'https://lex.uz/docs/1',excerpt:'Synthetic question',verified_at:'2026-12-11T00:00:00Z',active:true};
- const rows=[good,{...good,official_url:'https://example.com/docs/1'},{...good,verified_at:'2026-01-01'},{...good,verified_at:'2027-01-01'},{...good,active:false}];
- const a={from:()=>({select:()=>({eq:()=>({order:()=>({limit:async()=>({data:rows})})})})})};
- const sources=await workSources(a,'Synthetic question',now);
- assert.deepEqual(sources,[good]);
+ const good={title:'Synthetic legal source',article:'1',official_url:'https://lex.uz/docs/1',excerpt:'Synthetic question',retrieved_at:'2026-12-11T23:59:00Z'};
+ const rows=[good,{...good,official_url:'https://advice.uz/oz/document/2'},{...good,official_url:'https://yurxizmat.uz/oz/page/3'},{...good,official_url:'https://gov.uz/oz/adliya/news/view/4'},{...good,official_url:'https://example.com/docs/1'},{...good,official_url:'https://lex.uz.evil.test/docs/1'},{...good,official_url:'https://lex.uz/uz'},{...good,official_url:'https://lex.uz/docs/5',retrieved_at:'2026-01-01'},{...good,official_url:'https://lex.uz/docs/6',retrieved_at:'2027-01-01'}];
+ const sources=await workSources(async({question})=>{assert.equal(question,'Synthetic question');return rows},'Synthetic question',()=>now);
+ assert.equal(sources.length,4);assert.equal(sources[0].official_url,good.official_url);
  const {prompt,reserve}=workStepInput(job,config,sources);
  assert.ok(prompt.includes(good.official_url));assert.ok(!prompt.includes('example.com'));
  assert.ok(reserve>=workStepInput(job,config).reserve);
 });
-test('source registry failure is not represented as verified evidence',async()=>{
- assert.deepEqual(await workSources({from:()=>{throw Error('offline')}},'Synthetic question'),[]);
+test('missing or failed live retrieval is not presented as verified evidence',async()=>{
+ assert.deepEqual(await workSources(null,'Synthetic question'),[]);
+ assert.deepEqual(await workSources(async()=>{throw Error('offline')},'Synthetic question'),[]);
  const f=fixture({claimedJob:{...job,kind:'finalize'}});
  assert.deepEqual(await drainWorkStep(f.a,f.opts),{state:'completed'});
  assert.match(f.calls.find(x=>x.name==='stage520_work_settle').args.p_text,/rasmiy manbadan tekshirilmagan/);
