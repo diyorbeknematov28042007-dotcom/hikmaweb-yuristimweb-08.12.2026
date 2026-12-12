@@ -29,7 +29,7 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
@@ -114,6 +114,18 @@ export default async function handler(req,res){
  if(error||!user)return res.status(401).json({code:'session_expired'});
  const until=await sessionDeadline(a,user.id,token);if(!until)return res.status(401).json({code:'session_expired'});
  if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');if(b.platform==='mini')clearMiniCookie(res,true);return res.json({ok:true});}
+ if(b.action==='active_sessions'||b.action==='revoke_sessions'){
+  const sid=sessionId(token);if(!sid)return res.status(401).json({code:'session_expired'});
+  if(b.action==='active_sessions'){
+   const q=await a.rpc('stage53_sessions',{p_user:user.id,p_current:sid});
+   if(q.error)return res.status(q.error.message==='session_expired'?401:503).json({code:q.error.message==='session_expired'?'session_expired':'unavailable'});
+   return res.json({sessions:q.data});
+  }
+  if(b.confirm!==true||!(b.all_others===true&&b.target===undefined||b.all_others!==true&&typeof b.target==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.target)&&b.target!==sid))return res.status(400).json({code:'invalid_request'});
+  const q=await a.rpc('stage53_revoke',{p_user:user.id,p_current:sid,p_target:b.all_others===true?null:b.target});
+  if(q.error)return res.status(q.error.message==='session_expired'?401:503).json({code:q.error.message==='session_expired'?'session_expired':'unavailable'});
+  return res.json({revoked:q.data});
+ }
  if(b.action==='change_password'){
   const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage4-password:'+user.id,p_limit:5,p_seconds:300});
   if(quota.error)return res.status(503).json({code:'unavailable'});
