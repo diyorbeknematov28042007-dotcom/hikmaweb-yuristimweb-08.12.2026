@@ -41,6 +41,7 @@ export async function authorizeBudget(a,user,requestId,attempt){
  const q=await a.rpc('stage55_budget_permit',{p_user:user,p_request:requestId,p_attempt:attempt});
  if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
 }
+export function containsPreviewPrivateData(text){return /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text)}
 export async function runGeneration(a,user,body,platform,emit,signal){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
@@ -63,7 +64,7 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  if(config.free_preview===true){
   if(body.general_question!==true)throw new GatewayError('free_preview_notice',400);
   // Never forward history or retrieved excerpts in free preview; only a confirmed, general question.
-  if(/(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text))throw new GatewayError('free_preview_private',400);
+  if(containsPreviewPrivateData(text))throw new GatewayError('free_preview_private',400);
   context=[];sources=[];
  }
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
