@@ -2,6 +2,8 @@ import {observeRequest,observeStreamError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,containsPreviewPrivateData,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {drainBotJob} from '../server/bot-jobs.js';
+import {drainWorkspaceJob} from '../server/workspace-jobs.js';
+import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
@@ -28,6 +30,10 @@ export default async function handler(req,res){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainOpsAlert(a));
   }
+  if(action==='workspace_drain'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   return res.json(await drainWorkspaceJob(a));
+  }
   if(action==='bot_drain'){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainBotJob(a));
@@ -48,6 +54,31 @@ export default async function handler(req,res){
    const q=await a.from('bot_jobs').select('state,delivery,created_at,finished_at').eq('user_id',user).order('created_at',{ascending:false}).limit(5);
    if(q.error)throw new GatewayError('database_error',503);
    return res.json({jobs:q.data});
+  }
+  if(action==='workspace_enqueue'){
+   await limit(a,user,'workspace_enqueue',10);
+   const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+   if(!uuid(b.request_id)||b.conversation_id!=null&&!uuid(b.conversation_id)||!['chat','work'].includes(b.mode)||!['web','mini'].includes(b.platform)||!['uz','ru','en'].includes(b.lang)||typeof b.text!=='string'||!b.text.trim()||b.text.length>(b.mode==='chat'?12000:100000)||b.regenerate===true)throw new GatewayError('invalid_request');
+   const cfg=await a.from('ai_modes').select('enabled,free_preview,provider').eq('mode',b.mode).single();
+   if(cfg.error)throw new GatewayError('database_error',503);
+   if(!cfg.data.enabled)return res.json({state:'mode_unavailable'});
+   if(cfg.data.free_preview&&b.general_question!==true)throw new GatewayError('free_preview_notice',400);
+   if(cfg.data.free_preview&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
+   const sid=sessionId(String(req.headers.authorization||'').slice(7));if(!sid)throw new GatewayError('session_expired',401);
+   const q=await a.rpc('stage511_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true});
+   if(q.error)throw new GatewayError('database_error',503);
+   return res.json({state:q.data});
+  }
+  if(action==='workspace_jobs'){
+   await limit(a,user,'workspace_jobs',30);
+   const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,created_at,started_at,finished_at,error_code').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
+   if(q.error)throw new GatewayError('database_error',503);return res.json({jobs:q.data});
+  }
+  if(action==='workspace_cancel'){
+   await limit(a,user,'workspace_cancel',15);
+   if(typeof b.request_id!=='string'||!/^[-0-9a-f]{36}$/i.test(b.request_id))throw new GatewayError('invalid_request');
+   const q=await a.rpc('stage511_cancel',{p_user:user,p_id:b.request_id});
+   if(q.error)throw new GatewayError('database_error',503);return res.json({cancelled:q.data});
   }
   if(action==='bootstrap')return res.json(await bootstrap(a,user));
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
