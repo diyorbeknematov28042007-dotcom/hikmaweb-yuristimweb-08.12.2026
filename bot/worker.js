@@ -29,7 +29,7 @@ export default {async scheduled(event,env,ctx){
   const d=await backend(env,'/api/chat',{action:'ops_check',telegram_id:from.id});
   if(!d.ok){await reply(d.status===403?'Bu buyruq mavjud emas.':t.error);return new Response('OK')}
   const x=d.data;const stamp=x.checked_at?new Intl.DateTimeFormat('uz-UZ',{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(x.checked_at)):'—';
-  await reply('Yuristim — administrator nazorati\nQabul qiluvchi chat tasdiqlandi.\nFaol hodisalar: '+x.active+'\nOxirgi monitoring: '+stamp+'\nBot navbati: '+(x.queue_enabled?'faol':'o‘chiq')+'\nWorker aloqasi: '+(x.consumer_recent?'mavjud':'tasdiqlanmagan'));return new Response('OK');
+  await reply('Yuristim — administrator nazorati\nQabul qiluvchi chat tasdiqlandi.\nFaol hodisalar: '+x.active+'\nOxirgi monitoring: '+stamp+'\nBot navbati: '+(x.queue_enabled?'faol':'o‘chiq')+ '\nAdministrator sinov navbati: '+(x.canary_enabled?'faol':'o‘chiq')+'\nWorker aloqasi: '+(x.consumer_recent?'mavjud':'tasdiqlanmagan'));return new Response('OK');
  }
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
@@ -53,11 +53,12 @@ export default {async scheduled(event,env,ctx){
  if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,action)}}]]});return new Response('OK')}
  if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:q.data.code==='request_in_progress'?t.busy:t.error);return new Response('OK')}
  if(command==='/balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
- const confirmed=command==='/ask';const question=confirmed?input.slice(input.split(/\s+/)[0].length).trim():input;
+ const canary=command==='/askqueue',confirmed=command==='/ask'||canary;const question=confirmed?input.slice(input.split(/\s+/)[0].length).trim():input;
  if(!question||!confirmed){await reply(t.preview,menu(t,env.APP_URL));return new Response('OK')}
- const queued=await backend(env,'/api/chat',{action:'bot_enqueue',telegram_id:from.id,update_id:update.update_id,lang,text:question,general_question:true});
- if(!queued.ok)return new Response('Queue unavailable',{status:503});
+ const queued=await backend(env,'/api/chat',{action:'bot_enqueue',telegram_id:from.id,update_id:update.update_id,lang,text:question,general_question:true,canary});
+ if(!queued.ok){if(queued.status===403){await reply('Bu buyruq mavjud emas.');return new Response('OK')}return new Response('Queue unavailable',{status:503})}
  if(queued.data.state==='duplicate')return new Response('OK');
+ if(canary&&queued.data.state==='disabled'){await reply('Sinov navbati hozircha o‘chiq.');return new Response('OK')}
  if(queued.data.state!=='disabled'){
   await reply(queued.data.state==='queued'?t.queued:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:queued.data.state==='private'?t.preview:t.error);
   return new Response('OK');
