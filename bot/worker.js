@@ -52,7 +52,7 @@ export default {async scheduled(event,env,ctx){
  if(!queued.ok)return new Response('Queue unavailable',{status:503});
  if(queued.data.state==='duplicate')return new Response('OK');
  if(queued.data.state!=='disabled'){
-  await reply(queued.data.state==='queued'?t.queued:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:t.error);
+  await reply(queued.data.state==='queued'?t.queued:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:queued.data.state==='private'?t.preview:t.error);
   return new Response('OK');
  }
  await telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
