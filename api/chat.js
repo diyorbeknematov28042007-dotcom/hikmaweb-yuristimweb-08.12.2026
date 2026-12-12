@@ -15,7 +15,7 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
  const b=req.body||{},action=b.action;
- const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs'].includes(action);
+ const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs','bot_cancel'].includes(action);
  const a=db();
  try{
   if(action==='ops_check'){
@@ -50,6 +50,13 @@ export default async function handler(req,res){
    if(q.error)throw new GatewayError('database_error',503);
    return res.json({state:q.data});
   }
+  if(action==='bot_cancel'){
+   await limit(a,user,'bot_cancel',15);
+   const q=await a.rpc('stage515_bot_cancel',{p_user:user});
+   if(q.error)throw new GatewayError('database_error',503);
+   if(q.data?.cancelled&&q.data.request_id)notifyCancellation(user,q.data.request_id);
+   return res.json({cancelled:q.data?.cancelled===true});
+  }
   if(action==='bot_jobs'){
    await limit(a,user,'bot_jobs',15);
    const q=await a.from('bot_jobs').select('state,delivery,created_at,finished_at').eq('user_id',user).order('created_at',{ascending:false}).limit(5);
@@ -78,7 +85,7 @@ export default async function handler(req,res){
   }
   if(action==='workspace_jobs'){
    await limit(a,user,'workspace_jobs',30);
-   const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,created_at,started_at,finished_at,error_code,ai_conversations(archived_at,deleted_at)').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
+   const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,cancel_requested,created_at,started_at,finished_at,error_code,ai_conversations(archived_at,deleted_at)').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
    const config=await a.from('workspace_queue_config').select('enabled,canary_enabled').single();
    if(q.error||config.error)throw new GatewayError('database_error',503);
    let canary=false;
@@ -89,7 +96,7 @@ export default async function handler(req,res){
    await limit(a,user,'workspace_cancel',15);
    if(typeof b.request_id!=='string'||!/^[-0-9a-f]{36}$/i.test(b.request_id))throw new GatewayError('invalid_request');
    const q=await a.rpc('stage511_cancel',{p_user:user,p_id:b.request_id});
-   if(q.error)throw new GatewayError('database_error',503);return res.json({cancelled:q.data});
+   if(q.error)throw new GatewayError('database_error',503);if(q.data)notifyCancellation(user,b.request_id);return res.json({cancelled:q.data});
   }
   if(action==='bootstrap')return res.json(await bootstrap(a,user));
   if(action==='status'||action==='bot_status')return res.json(await status(a,user));
