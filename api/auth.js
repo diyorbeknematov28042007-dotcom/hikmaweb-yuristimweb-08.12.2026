@@ -1,3 +1,4 @@
+import {observeRequest} from '../server/telemetry.js';
 import {createClient} from '@supabase/supabase-js';
 import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
 import {verifiedSession,sessionDeadline,sessionId,miniCookie,miniSignedOut,setMiniCookie,clearMiniCookie,recordLogin} from '../server/session-security.js';
@@ -25,6 +26,7 @@ async function consumeProof(a,tg){
  if(r.error){if(r.error.code==='23505')throw proofError('telegram_proof_used');throw Error('Telegram proof storage failed')}
 }
 export default async function handler(req,res){
+ observeRequest(res,'auth',req.body?.action);
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST') return res.status(405).end();
  try{
@@ -52,6 +54,8 @@ export default async function handler(req,res){
  const signed=await c.auth.signInWithPassword({email:email(u),password:b.password});
  return res.json({ok:true,session:signed.data?.session??null});
  }
+ const accountLimit=await a.rpc('take_auth_rate_limit',{p_bucket:'login-account:'+createHash('sha256').update(u).digest('hex'),p_limit:20,p_seconds:300});
+ if(accountLimit.error)return res.status(503).json({code:'unavailable'});if(!accountLimit.data)return res.status(429).json({code:'rate_limited'});
  const {data,error}=await c.auth.signInWithPassword({email:email(u),password:b.password});
  if(error)return res.status(401).json({code:'invalid_login',error:'Username yoki parol xato'});
  const s=await verifiedSession(a,data.session);const platform=b.platform==='mini'?'mini':'web';
