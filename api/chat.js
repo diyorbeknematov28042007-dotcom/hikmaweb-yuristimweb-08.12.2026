@@ -1,4 +1,4 @@
-import {observeRequest} from '../server/telemetry.js';
+import {observeRequest,observeStreamError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {GatewayError} from '../server/providers.js';
@@ -97,6 +97,6 @@ export default async function handler(req,res){
   let started=false;
   const emit=e=>{if(!started){started=true;res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('X-Accel-Buffering','no');res.flushHeaders?.()}send(res,e)};
   try{await runGeneration(a,user,b,b.platform==='mini'?'mini':'web',emit,controller.signal);if(!res.writableEnded)res.end()}
-  catch(e){if(started){emit({type:'error',code:e.code||'failed'});if(!res.writableEnded)res.end()}else throw e}
+  catch(e){if(started){observeStreamError(e.code);emit({type:'error',code:e.code||'failed'});if(!res.writableEnded)res.end()}else throw e}
  }catch(e){if(!res.headersSent)return res.status(e.status||503).json({code:e.code||'failed'});if(!res.writableEnded)res.end()}
 }
