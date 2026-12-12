@@ -72,7 +72,8 @@ export default async function handler(req,res){
   if(action==='workspace_jobs'){
    await limit(a,user,'workspace_jobs',30);
    const q=await a.from('workspace_jobs').select('id,conversation_id,mode,platform,state,created_at,started_at,finished_at,error_code').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
-   if(q.error)throw new GatewayError('database_error',503);return res.json({jobs:q.data});
+   const config=await a.from('workspace_queue_config').select('enabled').single();
+   if(q.error||config.error)throw new GatewayError('database_error',503);return res.json({jobs:q.data,enabled:config.data.enabled});
   }
   if(action==='workspace_cancel'){
    await limit(a,user,'workspace_cancel',15);
