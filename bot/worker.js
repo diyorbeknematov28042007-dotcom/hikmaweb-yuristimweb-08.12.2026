@@ -34,10 +34,15 @@ export default {async scheduled(event,env,ctx){
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(command==='/stop'){
+  const d=await backend(env,'/api/chat',{action:'bot_cancel',telegram_id:from.id});
+  const labels={uz:['To‘xtatish so‘rovi qabul qilindi. Holatini /jobs orqali tekshiring.','To‘xtatiladigan bot vazifasi yo‘q.'],ru:['Запрос на остановку принят. Проверьте /jobs.','Нет активного задания бота.'],en:['Stop requested. Check /jobs for status.','No active bot job to stop.']}[lang];
+  await reply(d.ok?labels[d.data.cancelled?0:1]:t.error);return new Response('OK');
+ }
  if(command==='/jobs'){
   const d=await backend(env,'/api/chat',{action:'bot_jobs',telegram_id:from.id});
   if(!d.ok){await reply(t.error);return new Response('OK')}
-  const lines=(d.data.jobs||[]).map(j=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(j.created_at))+' · '+(j.state==='queued'?t.queued:t[j.state]||t.error)+' · '+(j.delivery==='sent'?t.deliverySent:j.delivery==='pending'?t.deliveryPending:t.deliveryUncertain));
+  const lines=(d.data.jobs||[]).map(j=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(j.created_at))+' · '+(j.error_code==='cancelled'?({uz:'Bekor qilindi',ru:'Отменено',en:'Cancelled'}[lang]):j.cancel_requested&&j.state==='running'?({uz:'To‘xtatilmoqda',ru:'Остановка',en:'Stopping'}[lang]):j.state==='queued'?t.queued:t[j.state]||t.error)+' · '+(j.delivery==='sent'?t.deliverySent:j.delivery==='pending'?t.deliveryPending:t.deliveryUncertain));
   await reply(t.jobs+'\n\n'+(lines.join('\n')||t.none));return new Response('OK');
  }
  if(command==='/logins'){
