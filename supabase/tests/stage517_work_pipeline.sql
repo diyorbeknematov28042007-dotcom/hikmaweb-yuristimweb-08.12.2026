@@ -1,0 +1,44 @@
+begin;
+set local lock_timeout='2s';
+set local statement_timeout='15s';
+do $$
+declare u uuid:=gen_random_uuid();v uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();vsid uuid:=gen_random_uuid();j uuid:=gen_random_uuid();k uuid:=gen_random_uuid();h uuid:=gen_random_uuid();s jsonb;next_step jsonb;ok boolean;
+begin
+ if exists(select 1 from public.work_runs) then raise exception 'fixture requires empty pipeline';end if;
+ insert into auth.users(id,email) values(u,'stage517-'||u||'@accounts.yuristim.invalid'),(v,'stage517-'||v||'@accounts.yuristim.invalid');
+ insert into public.profiles(id,username,display_name,telegram_id,telegram_linked_at) values(u,'test_'||replace(u::text,'-',''),'Synthetic',900000093000000+floor(random()*1000000)::bigint,now()),(v,'test_'||replace(v::text,'-',''),'Synthetic',900000095000000+floor(random()*1000000)::bigint,now());
+ insert into auth.sessions(id,user_id,created_at,updated_at) values(sid,u,now(),now()),(vsid,v,now(),now());
+ if public.stage517_work_create(u,sid,j,null,'uz','Synthetic',array['outline','draft','review'])<>'disabled' then raise exception 'default disabled';end if;
+ -- Synthetic prices are transaction-local fixtures, not approved commercial prices.
+ update public.work_pipeline_config set enabled=true where singleton;
+ update public.ai_modes set enabled=true,free_preview=false,input_usd_per_million=1,output_usd_per_million=1,cached_input_usd_per_million=0,usd_uzs=1 where mode='work';
+ if public.stage517_work_create(u,vsid,j,null,'uz','Synthetic',array['outline'])<>'unauthorized' then raise exception 'foreign session';end if;
+ if public.stage517_work_create(u,sid,j,null,'uz','Synthetic',array['arbitrary'])<>'invalid' then raise exception 'invalid kind';end if;
+ if public.stage517_work_create(u,sid,j,null,'uz','Synthetic',array['outline','draft','review'])<>'queued' then raise exception 'create';end if;
+ if public.stage517_work_create(u,sid,j,null,'uz','Synthetic',array['outline','draft','review'])<>'duplicate' then raise exception 'duplicate';end if;
+ if public.stage517_work_create(u,sid,k,null,'uz','Synthetic',array['outline'])<>'busy' then raise exception 'busy';end if;
+ if public.stage517_work_status(v,j) is not null or public.stage517_work_cancel(v,j) then raise exception 'foreign owner';end if;
+ s:=public.stage517_work_claim();if s->>'run_id'<>j::text or s->>'ordinal'<>'1' then raise exception 'first claim';end if;
+ if public.stage517_work_claim() is not null then raise exception 'parallel claim';end if;
+ if public.stage517_work_finish(j,(s->>'step_id')::uuid,gen_random_uuid(),'completed','wrong lease') then raise exception 'foreign lease';end if;
+ ok:=public.stage517_work_finish(j,(s->>'step_id')::uuid,(s->>'lease_token')::uuid,'completed','Synthetic checkpoint');
+ if not ok then raise exception 'first finish';end if;
+ next_step:=public.stage517_work_claim();if next_step->>'ordinal'<>'2' or next_step->'previous'->0->>'checkpoint'<>'Synthetic checkpoint' then raise exception 'resume';end if;
+ if public.stage517_work_finish(j,(s->>'step_id')::uuid,(s->>'lease_token')::uuid,'completed','duplicate') then raise exception 'replay';end if;
+ if not public.stage517_work_cancel(u,j) then raise exception 'cancel';end if;
+ ok:=public.stage517_work_finish(j,(next_step->>'step_id')::uuid,(next_step->>'lease_token')::uuid,'completed','discard');
+ if not ok then raise exception 'cancel settle';end if;
+ if public.stage517_work_status(u,j)->>'state'<>'cancelled' or exists(select 1 from public.work_runs where id=j and question is not null) then raise exception 'cancel terminal';end if;
+ if public.stage517_work_create(u,sid,k,null,'uz','Synthetic',array['outline','finalize'])<>'queued' then raise exception 'new run';end if;
+ s:=public.stage517_work_claim();
+ update public.work_steps set lease_until=now()-interval '1 second' where id=(s->>'step_id')::uuid;
+ if public.stage517_work_sweep()<>1 then raise exception 'sweep count';end if;
+ if public.stage517_work_status(u,k)->>'state'<>'interrupted' or public.stage517_work_claim() is not null then raise exception 'ambiguous retry';end if;
+ if public.stage517_work_finish(k,(s->>'step_id')::uuid,(s->>'lease_token')::uuid,'completed','late') then raise exception 'late completion';end if;
+ if public.stage517_work_create(u,sid,h,null,'en','Synthetic',array['finalize'])<>'queued' then raise exception 'final run';end if;
+ s:=public.stage517_work_claim();ok:=public.stage517_work_finish(h,(s->>'step_id')::uuid,(s->>'lease_token')::uuid,'completed','Final fixture');
+ if not ok or public.stage517_work_status(u,h)->>'state'<>'completed' then raise exception 'completion';end if;
+ if has_table_privilege('anon','public.work_runs','SELECT') or has_function_privilege('authenticated','public.stage517_work_claim()','EXECUTE') then raise exception 'grants';end if;
+end$$;
+rollback;
+select 'Work checkpoint, sequential claim, ownership, cancellation, expiry, no replay and disabled gate passed' as result;
