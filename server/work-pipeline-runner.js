@@ -1,4 +1,5 @@
 import {GatewayError,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
+import {retrieveOfficialArticle} from './live-article.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,admissionTokens,feedback,release} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
@@ -12,11 +13,6 @@ const steps={
 };
 function read(q){if(q.error)throw new GatewayError('database_error',503);return q.data}
 const safeCode=e=>typeof e?.code==='string'&&/^[a-z_]{1,50}$/.test(e.code)?e.code:'provider_failed';
-const unverifiedNotes={
- uz:'Eslatma: ushbu javobdagi aniq huquqiy normalar rasmiy manbadan tekshirilmagan. Amaldagi matnni https://lex.uz/ orqali tekshiring.',
- ru:'Примечание: конкретные правовые нормы в этом ответе не проверены по официальному источнику. Проверьте актуальный текст на https://lex.uz/.',
- en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/.'
-};
 export async function workSources(retrieveSources,question,clock=Date.now,signal,lang){
  if(typeof retrieveSources!=='function')return [];
  try{return normalizeLiveSources(await retrieveSources({question,signal,lang}),{now:clock()})}catch{return []}
@@ -29,7 +25,7 @@ export function workStepInput(j,config,sources=[]){
 }
 // No caller-supplied user identity or step data. A service-only claim supplies them.
 // Intentionally not registered with the production scheduler. Explicit environment flag AND database flags required.
-export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now,retrieveSources=null}={}){
+export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now,retrieveSources=retrieveOfficialArticle}={}){
  if(env.WORK_PIPELINE_EXECUTOR_ENABLED!=='true')return {state:'disabled'};
  const config=read(await a.from('ai_modes').select('*').eq('mode','work').single());
  if(!config?.enabled||config.free_preview||config.provider!=='openai'||!config.model||!env.OPENAI_API_KEY)return {state:'disabled'};
@@ -99,9 +95,9 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
   }
   if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   if(!terminal||!usage||!output.trim())throw new GatewayError('provider_incomplete',502);
-  if(j.kind==='finalize'&&!sources.length){
-   const note=unverifiedNotes[j.lang]||unverifiedNotes.uz;
-   if(!output.includes(note))output+='\n\n'+note;
+  if(j.kind==='finalize'&&sources.length){
+   const labels={uz:'Rasmiy manbalar',ru:'Официальные источники',en:'Official sources'};
+   output+='\n\n'+(labels[j.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url).join('\n');
   }
   const cost=calculateCost(config,usage.input,usage.output,usage.cached);
   if(cost.credits>reserve)throw new GatewayError('cost_above_reserve',502);
