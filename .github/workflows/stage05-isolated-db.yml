@@ -1,0 +1,46 @@
+name: Stage 05 isolated PostgreSQL concurrency
+on:
+  push:
+    paths:
+      - 'supabase/schema/**'
+      - 'supabase/tests/isolated_work_fixture.sql'
+      - 'supabase/tests/isolated_work_concurrency.sh'
+      - '.github/workflows/stage05-isolated-db.yml'
+  pull_request:
+    paths:
+      - 'supabase/schema/**'
+      - 'supabase/tests/isolated_work_fixture.sql'
+      - 'supabase/tests/isolated_work_concurrency.sh'
+      - '.github/workflows/stage05-isolated-db.yml'
+permissions:
+  contents: read
+jobs:
+  concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: yuristim_synthetic
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d yuristim_synthetic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Concurrent transaction regression
+        run: bash supabase/tests/isolated_work_concurrency.sh
