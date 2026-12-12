@@ -1,4 +1,5 @@
-import {GatewayError,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
+import {GatewayError,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
+import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,admissionTokens,feedback,release} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
 
@@ -16,11 +17,9 @@ const unverifiedNotes={
  ru:'Примечание: конкретные правовые нормы в этом ответе не проверены по официальному источнику. Проверьте актуальный текст на https://lex.uz/.',
  en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/.'
 };
-export async function workSources(a,question,now=Date.now()){
- try{
-  const rows=read(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));
-  return selectSources(rows,question,now);
- }catch{return []}
+export async function workSources(retrieveSources,question,now=Date.now(),signal){
+ if(typeof retrieveSources!=='function')return [];
+ try{return normalizeLiveSources(await retrieveSources({question,signal}),{now:Math.max(now,Date.now())})}catch{return []}
 }
 export function workStepInput(j,config,sources=[]){
  if(!Object.hasOwn(steps,j.kind)||!Number.isInteger(j.ordinal)||j.ordinal<1||j.ordinal>8||typeof j.question!=='string'||!Array.isArray(j.previous)||j.previous.length!==j.ordinal-1||j.previous.some((p,i)=>p.ordinal!==i+1||!Object.hasOwn(steps,p.kind)||typeof p.checkpoint!=='string'))throw new GatewayError('invalid_request');
@@ -30,7 +29,7 @@ export function workStepInput(j,config,sources=[]){
 }
 // No caller-supplied user identity or step data. A service-only claim supplies them.
 // Intentionally not registered with the production scheduler. Explicit environment flag AND database flags required.
-export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now}={}){
+export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now,retrieveSources=null}={}){
  if(env.WORK_PIPELINE_EXECUTOR_ENABLED!=='true')return {state:'disabled'};
  const config=read(await a.from('ai_modes').select('*').eq('mode','work').single());
  if(!config?.enabled||config.free_preview||config.provider!=='openai'||!config.model||!env.OPENAI_API_KEY)return {state:'disabled'};
@@ -62,7 +61,7 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
   let input,sources;
   try{
    workStepInput(j,config);
-   sources=await workSources(a,j.question,clock());
+   sources=await workSources(retrieveSources,j.question,clock(),controller.signal);
    input=workStepInput(j,config,sources);
   }catch(e){
    // Deterministic validation failure is not an ambiguous credit reservation.
