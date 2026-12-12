@@ -13,5 +13,5 @@ export function observeRequest(res,area,action,{clock=Date.now,logger=console,sa
  res.once('finish',()=>finish(false));res.once('close',()=>finish(!res.writableFinished));
 }
 
-const streamCodes=new Set(['failed','database_error','provider_rate','provider_unavailable','provider_billing','provider_credentials','provider_unconfigured','gateway_busy','gateway_daily_limit','capacity_unavailable','capacity_token_limit','capacity_unconfigured','cancelled','insufficient_credits','request_in_progress','context_too_long','invalid_request','session_expired','unauthorized']);
+const streamCodes=new Set(['budget_limit','budget_unavailable','failed','database_error','provider_rate','provider_unavailable','provider_billing','provider_credentials','provider_unconfigured','gateway_busy','gateway_daily_limit','capacity_unavailable','capacity_token_limit','capacity_unconfigured','cancelled','insufficient_credits','request_in_progress','context_too_long','invalid_request','session_expired','unauthorized']);
 export function observeStreamError(code,logger=console){logger.warn(JSON.stringify({event:'ai_stream_error',area:'chat',code:streamCodes.has(code)?code:'other'}))}
