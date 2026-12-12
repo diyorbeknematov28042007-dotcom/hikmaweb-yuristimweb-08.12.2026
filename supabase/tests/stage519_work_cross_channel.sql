@@ -1,0 +1,25 @@
+begin;
+set local lock_timeout='2s';set local statement_timeout='15s';
+do $$declare u uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();j uuid:=gen_random_uuid();k uuid:=gen_random_uuid();t uuid:=gen_random_uuid();tg bigint:=900000101000000+floor(random()*1000000)::bigint;upd bigint:=800000101000000+floor(random()*1000000)::bigint;
+begin
+insert into auth.users(id,email) values(u,'stage519-'||u||'@accounts.yuristim.invalid');
+insert into public.profiles(id,username,display_name,telegram_id,telegram_linked_at) values(u,'test_'||replace(u::text,'-',''),'Synthetic',tg,now());
+insert into auth.sessions(id,user_id,created_at,updated_at) values(sid,u,now(),now());
+insert into public.ai_conversations(id,user_id,title) values(t,u,'Synthetic');
+update public.workspace_queue_config set enabled=true,last_poll_at=now();
+update public.bot_queue_config set enabled=true,last_poll_at=now();
+update public.work_pipeline_config set enabled=true;
+update public.ai_modes set enabled=true,free_preview=false,input_usd_per_million=1,output_usd_per_million=1,cached_input_usd_per_million=0,usd_uzs=1 where mode='work';
+if public.stage517_work_create(u,sid,j,t,'uz','Synthetic question',array['outline','draft'])<>'queued' then raise exception 'work create';end if;
+if public.stage59_enqueue(u,tg,upd,'Synthetic bot','uz',false)<>'busy' or public.stage56_enqueue(u,tg,upd,'Synthetic bot','uz')<>'busy' then raise exception 'bot bypass';end if;
+if public.stage512_enqueue(u,sid,k,t,'chat','web','uz','Synthetic web',true,false)<>'busy' or public.stage511_enqueue(u,sid,k,t,'chat','web','uz','Synthetic web',true)<>'busy' then raise exception 'web bypass';end if;
+begin perform public.stage2_begin(u,k,t,'chat','web','gemini','test',100,'Synthetic',false);raise exception 'direct bypass';exception when raise_exception then if sqlerrm<>'request_in_progress' then raise;end if;end;
+begin perform public.stage3_mutate(u,t,'archive',null);raise exception 'archive bypass';exception when raise_exception then if sqlerrm<>'request_in_progress' then raise;end if;end;
+if not public.stage517_work_cancel(u,j) then raise exception 'cancel';end if;
+if public.stage511_enqueue(u,sid,k,t,'chat','web','uz','Synthetic web',true)<>'queued' then raise exception 'web after cancel';end if;
+if public.stage517_work_create(u,sid,gen_random_uuid(),t,'uz','Synthetic question',array['outline'])<>'busy' then raise exception 'reverse guard';end if;
+begin perform public.stage3_mutate(u,t,'delete',null);raise exception 'queued thread deletion bypass';exception when raise_exception then if sqlerrm<>'request_in_progress' then raise;end if;end;
+if not public.stage511_cancel(u,k) then raise exception 'queue cancel';end if;
+perform public.stage3_mutate(u,t,'archive',null);
+if not exists(select 1 from public.ai_conversations where id=t and archived_at is not null) then raise exception 'archive after stop';end if;
+end$$;rollback;select 'Cross-channel Work exclusion, legacy entrypoint guard, thread mutation protection and release passed' as result;
