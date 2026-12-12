@@ -4,13 +4,16 @@ const messages={
  en:{welcome:'Hello! Ask Yuristim AI your legal questions. This bot uses Conversation mode only.',register:'Welcome! Create an account and link Telegram before asking questions.',open:'Open Yuristim',login:'Sign in or register',new:'New chat',chat:'Yuristim AI',lawyer:'Find a lawyer',research:'Legal research',services:'Interactive services',work:'Work mode',ask:'Write your legal question.',fresh:'New conversation started.',redirect:'This service runs on the website or Mini App. Its dedicated page will be linked later.',disabled:'AI is not activated yet.',credits:'Insufficient credits.',busy:'Your previous request is still running.',error:'Could not complete the request. Try again.',balance:'Credit balance'}
 };
 for(const [language,extra] of Object.entries({"uz":{"preview":"Bepul sinov: faqat umumiy huquqiy savollar. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google so‘rov va javoblardan xizmatlarini yaxshilash uchun foydalanishi mumkin. Umumiy savolni /ask buyrug‘idan keyin yozing.","workPending":"Biz sizning ish muhitingiz ustida ishlayapmiz.","daily":"Bugungi AI so‘rovlari chegarasiga yetildi."},"ru":{"preview":"Бесплатный тест: только общие правовые вопросы без личных и конфиденциальных данных. Google может использовать запросы и ответы для улучшения сервисов. Напишите общий вопрос после /ask.","workPending":"Мы работаем над вашей рабочей средой.","daily":"Достигнут дневной лимит AI."},"en":{"preview":"Free preview: general legal questions only, without personal or confidential information. Google may use prompts and responses to improve services. Type a general question after /ask.","workPending":"We are working on your workspace.","daily":"Daily AI limit reached."}}))Object.assign(messages[language],extra);
+for(const [lang,extra] of Object.entries({"uz":{"queued":"Savolingiz navbatga qabul qilindi. Javob shu yerga yuboriladi.","full":"Navbat to‘la. Birozdan keyin urinib ko‘ring.","jobs":"Oxirgi vazifalar","none":"Vazifalar mavjud emas.","running":"Bajarilmoqda","completed":"Yakunlandi","failed":"Bajarilmadi","expired":"Navbat muddati tugadi","interrupted":"Uzildi — suhbatlar tarixini tekshiring","deliveryPending":"Yetkazish kutilmoqda","deliverySent":"Yuborildi","deliveryUncertain":"Yetkazish tasdiqlanmadi"},"ru":{"queued":"Вопрос поставлен в очередь. Ответ придёт сюда.","full":"Очередь заполнена. Попробуйте позже.","jobs":"Последние задания","none":"Заданий нет.","running":"Выполняется","completed":"Завершено","failed":"Ошибка","expired":"Время ожидания истекло","interrupted":"Прервано — проверьте историю","deliveryPending":"Ожидает доставки","deliverySent":"Отправлено","deliveryUncertain":"Доставка не подтверждена"},"en":{"queued":"Your question is queued. The answer will arrive here.","full":"Queue full. Try again later.","jobs":"Recent jobs","none":"No jobs yet.","running":"Running","completed":"Completed","failed":"Failed","expired":"Queue expired","interrupted":"Interrupted — check conversation history","deliveryPending":"Delivery pending","deliverySent":"Sent","deliveryUncertain":"Delivery not confirmed"}}))Object.assign(messages[lang],extra);
 export const botLanguage=code=>messages[code?.slice(0,2)]?code.slice(0,2):'uz';
 export function splitText(s,max=3800){const chunks=[];let rest=String(s);while(rest.length>max){let i=rest.lastIndexOf('\n',max);if(i<max/2)i=max;if(/[\uD800-\uDBFF]/.test(rest[i-1]))i--;chunks.push(rest.slice(0,i));rest=rest.slice(i)}if(rest)chunks.push(rest);return chunks}
 async function telegram(env,method,data){const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return r.ok}
 async function backend(env,path,data){const secret=path==='/api/chat'?env.BOT_GATEWAY_SECRET:env.TELEGRAM_WEBHOOK_SECRET;if(!secret)return {ok:false,status:503,data:{code:'provider_unconfigured'}};const r=await fetch(new URL(path,env.APP_URL),{method:'POST',headers:{'Content-Type':'application/json','X-Bot-Secret':secret},body:JSON.stringify(data)});return {ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))}}
 const serviceUrl=(url,service)=>{const u=new URL(url);u.searchParams.set('service',service);return u.href};
 const menu=(t,url)=>({inline_keyboard:[[{text:'💬 '+t.chat,callback_data:'ai'},{text:'➕ '+t.new,callback_data:'new'}],[{text:'⚖️ '+t.lawyer,callback_data:'lawyer'}],[{text:'🔎 '+t.research,callback_data:'research'},{text:'📋 '+t.services,callback_data:'services'}],[{text:'🎓 Yuristim Campus',web_app:{url:serviceUrl(url,'campus')}}],[{text:'✦ '+t.work,callback_data:'work'}],[{text:t.open,web_app:{url}}]]});
-export default {async fetch(request,env){
+export default {async scheduled(event,env,ctx){
+ const q=await backend(env,'/api/chat',{action:'bot_drain'});if(!q.ok)throw Error('bot queue drain failed');
+},async fetch(request,env){
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
  let update;try{update=await request.json()}catch{return new Response('Bad request',{status:400})}
@@ -24,6 +27,12 @@ export default {async fetch(request,env){
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
+ if(command==='/jobs'){
+  const d=await backend(env,'/api/chat',{action:'bot_jobs',telegram_id:from.id});
+  if(!d.ok){await reply(t.error);return new Response('OK')}
+  const lines=(d.data.jobs||[]).map(j=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(j.created_at))+' · '+(j.state==='queued'?t.queued:t[j.state]||t.error)+' · '+(j.delivery==='sent'?t.deliverySent:j.delivery==='pending'?t.deliveryPending:t.deliveryUncertain));
+  await reply(t.jobs+'\n\n'+(lines.join('\n')||t.none));return new Response('OK');
+ }
  if(command==='/logins'){
   const d=await backend(env,'/api/chat',{action:'bot_logins',telegram_id:from.id});
   if(!d.ok){await reply(t.error);return new Response('OK')}
@@ -35,10 +44,17 @@ export default {async fetch(request,env){
  if(action==='ai'){await reply(t.preview);return new Response('OK')}
  if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,'work')}}]]});return new Response('OK')}
  if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,action)}}]]});return new Response('OK')}
- if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:t.error);return new Response('OK')}
+ if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:q.data.code==='request_in_progress'?t.busy:t.error);return new Response('OK')}
  if(command==='/balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
  const confirmed=command==='/ask';const question=confirmed?input.slice(input.split(/\s+/)[0].length).trim():input;
- if(!question||(!confirmed&&input.startsWith('/'))){await reply(t.preview,menu(t,env.APP_URL));return new Response('OK')}
+ if(!question||!confirmed){await reply(t.preview,menu(t,env.APP_URL));return new Response('OK')}
+ const queued=await backend(env,'/api/chat',{action:'bot_enqueue',telegram_id:from.id,update_id:update.update_id,lang,text:question,general_question:true});
+ if(!queued.ok)return new Response('Queue unavailable',{status:503});
+ if(queued.data.state==='duplicate')return new Response('OK');
+ if(queued.data.state!=='disabled'){
+  await reply(queued.data.state==='queued'?t.queued:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:t.error);
+  return new Response('OK');
+ }
  await telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
  const q=await backend(env,'/api/chat',{action:'bot_message',telegram_id:from.id,update_id:update.update_id,mode:'chat',lang,text:question,general_question:confirmed});
  if(q.data.duplicate)return new Response('OK');
