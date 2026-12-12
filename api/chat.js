@@ -1,6 +1,7 @@
 import {observeRequest,observeStreamError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,containsPreviewPrivateData,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
+import {linkedTelegramAccount} from '../server/telegram-account.js';
 import {drainBotJob} from '../server/bot-jobs.js';
 import {drainWorkspaceJob} from '../server/workspace-jobs.js';
 import {sessionId} from '../server/session-security.js';
@@ -102,6 +103,10 @@ export default async function handler(req,res){
    const q=await a.rpc('stage58_deletion_preflight',{p_user:user});
    if(q.error)throw new GatewayError('database_error',503);
    return res.json(q.data);
+  }
+  if(action==='telegram_account'){
+   await limit(a,user,'telegram_account',6);
+   return res.json(await linkedTelegramAccount(a,user));
   }
   if(action==='profile_summary'){
    await limit(a,user,'profile_summary',30);
