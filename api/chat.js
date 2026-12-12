@@ -55,6 +55,12 @@ export default async function handler(req,res){
    const out=await a.from('login_events').select('method,platform,created_at,notification').eq('user_id',user).order('created_at',{ascending:false}).limit(20);
    if(out.error)throw new GatewayError('database_error',503);return res.json({events:out.data});
   }
+  if(action==='deletion_status'){
+   await limit(a,user,'deletion_status',10);
+   const q=await a.rpc('stage58_deletion_preflight',{p_user:user});
+   if(q.error)throw new GatewayError('database_error',503);
+   return res.json(q.data);
+  }
   if(action==='profile_summary'){
    await limit(a,user,'profile_summary',30);
    const q=await a.rpc('stage4_profile',{p_user:user});
