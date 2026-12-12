@@ -1,0 +1,21 @@
+begin;
+do $$declare u uuid:=gen_random_uuid();v uuid:=gen_random_uuid();a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();j uuid:=gen_random_uuid();k uuid:=gen_random_uuid();x jsonb;t uuid;begin
+insert into auth.users(id,email) values(u,'stage512-test-'||u||'@accounts.yuristim.invalid'),(v,'stage512-test-'||v||'@accounts.yuristim.invalid');
+insert into public.profiles(id,username,display_name,telegram_id,telegram_linked_at) values(u,'test_'||replace(u::text,'-',''),'Synthetic',900000073000000+floor(random()*1000000)::bigint,now()),(v,'test_'||replace(v::text,'-',''),'Synthetic',900000074000000+floor(random()*1000000)::bigint,now());
+insert into auth.sessions(id,user_id,created_at,updated_at) values(a,u,now(),now()),(b,v,now(),now());
+update public.workspace_queue_config set enabled=false,canary_enabled=false,last_poll_at=now();
+if public.stage512_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true,true)<>'disabled' then raise exception 'disabled';end if;
+update public.workspace_queue_config set canary_enabled=true;
+if public.stage512_enqueue(v,b,k,null,'chat','web','uz','Synthetic question',true,false)<>'disabled' then raise exception 'ordinary queue gate';end if;
+if public.stage512_enqueue(u,b,j,null,'chat','web','uz','Synthetic question',true,true)<>'unauthorized' then raise exception 'wrong session';end if;
+if public.stage512_enqueue(u,a,j,null,'work','web','uz','Synthetic question',true,true)<>'mode_unavailable' then raise exception 'work enabled';end if;
+if public.stage512_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true,true)<>'queued' then raise exception 'canary';end if;
+if public.stage512_enqueue(u,a,j,null,'chat','web','uz','Synthetic question',true,true)<>'duplicate' then raise exception 'duplicate';end if;
+x:=public.stage511_claim();if x->>'id'<>j::text or x->>'is_canary'<>'true' then raise exception 'claim';end if;
+insert into public.ai_conversations(user_id,title) values(v,'Other synthetic thread') returning id into t;
+if public.stage511_finish(j,'completed',t,null) then raise exception 'foreign result';end if;
+insert into public.ai_conversations(user_id,title) values(u,'Owned synthetic thread') returning id into t;
+if not public.stage511_finish(j,'completed',t,null) then raise exception 'owned result';end if;
+if not exists(select 1 from public.workspace_jobs where id=j and state='completed' and question is null and conversation_id=t) then raise exception 'persisted result';end if;
+if has_function_privilege('authenticated','public.stage512_enqueue(uuid,uuid,uuid,uuid,text,text,text,text,boolean,boolean)','EXECUTE') then raise exception 'grants';end if;
+end$$;rollback;select 'Workspace canary gate, session isolation, disabled Work, idempotency and persisted result ownership passed' as result;
