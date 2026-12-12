@@ -315,3 +315,11 @@ textarea.campus-input{resize:vertical;min-height:110px}
 .chat-older{align-self:center;min-height:40px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--fg);padding:8px 14px;font:inherit;font-size:12px;flex-shrink:0}.chat-older:disabled{opacity:.6}
 
 .profile-telegram-value{min-width:0;overflow-wrap:anywhere;flex:1}.profile-telegram-value strong{display:block;user-select:text;-webkit-user-select:text}
+
+/* Telegram identity: keep the value column readable and copy action compact. */
+.profile-record.profile-telegram-record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 3px}
+.profile-telegram-record .profile-telegram-value{min-width:0;width:auto}
+.profile-telegram-record .profile-telegram-value small{font-size:12px;line-height:1.4;margin:0 0 5px;word-break:normal;overflow-wrap:normal}
+.profile-telegram-record .profile-telegram-value strong{font-size:15px;line-height:1.5;word-break:normal;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.profile-dialog .profile-telegram-record .profile-telegram-copy{width:auto;min-width:0;max-width:100%;min-height:44px;margin:0;padding:8px 11px;border:0;border-radius:10px;background:var(--soft);color:var(--brand);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;flex:none;justify-self:end}
+@media(max-width:340px){.profile-record.profile-telegram-record{gap:6px}.profile-dialog .profile-telegram-record .profile-telegram-copy{padding:8px;font-size:11px}}
