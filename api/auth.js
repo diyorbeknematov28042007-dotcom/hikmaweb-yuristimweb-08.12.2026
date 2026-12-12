@@ -1,3 +1,4 @@
+import {deletionReview} from '../server/deletion-review.js';
 import {observeRequest} from '../server/telemetry.js';
 import {createClient} from '@supabase/supabase-js';
 import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
@@ -31,7 +32,7 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions','recovery_status','recover_password'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions','recovery_status','recover_password','deletion_review','deletion_request','deletion_withdraw'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
@@ -147,6 +148,10 @@ export default async function handler(req,res){
   const q=await a.rpc('stage53_revoke',{p_user:user.id,p_current:sid,p_target:b.all_others===true?null:b.target});
   if(q.error)return res.status(q.error.message==='session_expired'?401:503).json({code:q.error.message==='session_expired'?'session_expired':'unavailable'});
   return res.json({revoked:q.data});
+ }
+ if(['deletion_review','deletion_request','deletion_withdraw'].includes(b.action)){
+  const sid=sessionId(token);if(!sid)return res.status(401).json({code:'session_expired'});
+  const result=await deletionReview(a,c,user,sid,b);return res.status(result.status).json(result.body);
  }
  if(b.action==='change_password'){
   const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage4-password:'+user.id,p_limit:5,p_seconds:300});
