@@ -1,3 +1,4 @@
+import {observeRequest} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {GatewayError} from '../server/providers.js';
@@ -5,6 +6,7 @@ import {notifyCancellation} from '../server/cancellation.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
+ observeRequest(res,'chat',req.body?.action);
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
  const b=req.body||{},action=b.action;
