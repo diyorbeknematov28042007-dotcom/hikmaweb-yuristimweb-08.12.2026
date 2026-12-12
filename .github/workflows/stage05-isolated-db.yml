@@ -5,12 +5,14 @@ on:
       - 'supabase/schema/**'
       - 'supabase/tests/isolated_work_fixture.sql'
       - 'supabase/tests/isolated_work_concurrency.sh'
+      - 'supabase/tests/isolated_backup_restore.sh'
       - '.github/workflows/stage05-isolated-db.yml'
   pull_request:
     paths:
       - 'supabase/schema/**'
       - 'supabase/tests/isolated_work_fixture.sql'
       - 'supabase/tests/isolated_work_concurrency.sh'
+      - 'supabase/tests/isolated_backup_restore.sh'
       - '.github/workflows/stage05-isolated-db.yml'
 permissions:
   contents: read
@@ -44,3 +46,9 @@ jobs:
           fi
       - name: Concurrent transaction regression
         run: bash supabase/tests/isolated_work_concurrency.sh
+      - name: Install age for synthetic encryption drill
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+      - name: Encrypted isolated restore regression
+        run: bash supabase/tests/isolated_backup_restore.sh "${{ job.services.postgres.id }}"
