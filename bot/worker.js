@@ -25,6 +25,12 @@ export default {async scheduled(event,env,ctx){
  const input=m.text||'',command=input.split(/\s+/)[0].split('@')[0],action=callback?.data;
  if(callback)await telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
  try{
+ if(command==='/opscheck'&&!callback){
+  const d=await backend(env,'/api/chat',{action:'ops_check',telegram_id:from.id});
+  if(!d.ok){await reply(d.status===403?'Bu buyruq mavjud emas.':t.error);return new Response('OK')}
+  const x=d.data;const stamp=x.checked_at?new Intl.DateTimeFormat('uz-UZ',{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(x.checked_at)):'—';
+  await reply('Yuristim — administrator nazorati\nQabul qiluvchi chat tasdiqlandi.\nFaol hodisalar: '+x.active+'\nOxirgi monitoring: '+stamp+'\nBot navbati: '+(x.queue_enabled?'faol':'o‘chiq')+'\nWorker aloqasi: '+(x.consumer_recent?'mavjud':'tasdiqlanmagan'));return new Response('OK');
+ }
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(t.error);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
