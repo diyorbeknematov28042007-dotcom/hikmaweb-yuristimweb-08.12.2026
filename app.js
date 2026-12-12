@@ -1,6 +1,6 @@
 import {mountChat} from './chat-ui.js';
 import {languages,words,errorCodes} from './i18n.js';
-import {normalizeUsername,validUsername,validPassword,nextProfileStep} from './auth-flow.js';
+import {normalizeUsername,validUsername,validPassword,nextProfileStep,previewConsentKey} from './auth-flow.js';
 const $=s=>document.querySelector(s),screen=$('#screen'),notice=$('#error'),back=$('#back'),languageBox=$('#languages');
 const tg=window.Telegram?.WebApp,mini=Boolean(tg?.initData);
 const store={get(k){try{return sessionStorage.getItem(k)}catch{return null}},set(k,v){try{if(v==null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch{}}};
@@ -10,7 +10,7 @@ let disposeChat=null,refreshFlight=null,guideDialog=null;
 let pendingOwner=store.get('yuristim.onboarding');
 const setPending=v=>{pendingOwner=v?(session?.user?.id||null):null;store.set('yuristim.onboarding',pendingOwner)};
 const t=k=>words[lang][k]||words.uz[k]||k;
-const save=s=>{session=s;store.set('yuristim.session',s?JSON.stringify(s):null)};
+const save=s=>{if(!s||session?.user?.id!==s.user?.id)store.set(previewConsentKey,null);session=s;store.set('yuristim.session',s?JSON.stringify(s):null)};
 const iconPaths={
  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
  globe:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/>',
@@ -120,7 +120,7 @@ async function chatToken(){
 function welcome(){
  if(disposeChat){disposeChat();disposeChat=null;}
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
- disposeChat=mountChat({root:screen,token:chatToken,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onSessionExpired:()=>{save(null);setPending(false);credentials(false);setError('expired')},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
+ disposeChat=mountChat({root:screen,token:chatToken,accountId:session?.user?.id,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onSessionExpired:()=>{save(null);setPending(false);credentials(false);setError('expired')},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
 }
 const diagnostic={callback_cookie:'TG-01',callback_state:'TG-02',token_exchange:'TG-03',token_format:'TG-04',jwks:'TG-05',signature:'TG-06',issuer:'TG-07',audience:'TG-08',expiry:'TG-09',telegram_id:'TG-10',link_profile:'TG-11',lookup_profile:'TG-12',session_issue:'TG-13',configuration:'TG-14'};
 async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'null')}catch{save(null)}
