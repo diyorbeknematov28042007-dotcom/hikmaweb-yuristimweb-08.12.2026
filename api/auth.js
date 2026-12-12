@@ -1,3 +1,4 @@
+import {weakNewPassword} from '../server/password-policy.js';
 import {deletionReview} from '../server/deletion-review.js';
 import {observeRequest} from '../server/telemetry.js';
 import {createClient} from '@supabase/supabase-js';
@@ -48,6 +49,7 @@ export default async function handler(req,res){
  if(b.action==='register'||b.action==='login'){
  if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||Buffer.byteLength(b.password,'utf8')>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
  if(b.action==='register'){
+ if(weakNewPassword(b.password,u))return res.status(400).json({code:'weak_password'});
  const {data,error}=await a.auth.admin.createUser({email:email(u),password:b.password,email_confirm:true});
  if(error) return res.status(400).json({code:error.code==='email_exists'||error.code==='user_already_exists'?'username_taken':'register_failed',error:'Hisob yaratilmadi'});
  const r=await a.from('profiles').insert({id:data.user.id,username:u});
@@ -128,6 +130,9 @@ export default async function handler(req,res){
   if(b.confirm!==true||typeof b.new_password!=='string'||b.new_password.length<8||Buffer.byteLength(b.new_password,'utf8')>72)return res.status(400).json({code:'invalid_password'});
   const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage53-recovery:'+user.id,p_limit:3,p_seconds:3600});
   if(quota.error)return res.status(503).json({code:'unavailable'});if(!quota.data)return res.status(429).json({code:'rate_limited'});
+  const identity=await a.from('profiles').select('username').eq('id',user.id).single();
+  if(identity.error||!identity.data)return res.status(503).json({code:'unavailable'});
+  if(weakNewPassword(b.new_password,identity.data.username))return res.status(400).json({code:'weak_password'});
   const claim=await a.rpc('stage53_claim_recovery',{p_user:user.id,p_session:sid});
   if(claim.error)return res.status(503).json({code:'unavailable'});if(!claim.data)return res.status(403).json({code:'fresh_telegram_required'});
   // First block all other app sessions. If revocation fails, do not change password.
@@ -161,6 +166,7 @@ export default async function handler(req,res){
   if(!valid(b.current_password)||!valid(b.new_password)||b.current_password===b.new_password)return res.status(400).json({code:'invalid_password'});
   const p=await a.from('profiles').select('username,onboarding_completed').eq('id',user.id).single();
   if(p.error||!p.data?.onboarding_completed)return res.status(403).json({code:'profile_incomplete'});
+  if(weakNewPassword(b.new_password,p.data.username))return res.status(400).json({code:'weak_password'});
   const verified=await c.auth.signInWithPassword({email:email(p.data.username),password:b.current_password});
   if(verified.error||verified.data?.user?.id!==user.id||!verified.data?.session)return res.status(401).json({code:'invalid_current_password'});
   try{
