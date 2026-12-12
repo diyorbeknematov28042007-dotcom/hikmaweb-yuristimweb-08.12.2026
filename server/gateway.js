@@ -6,7 +6,7 @@ import {watchCancellation} from './cancellation.js';
 import {sessionId} from './session-security.js';
 export const db=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request'];
+const known=['profile_incomplete','insufficient_credits','duplicate_request','request_in_progress','thread_not_found','invalid_regeneration','invalid_request','cancelled'];
 function check(result){if(result.error){const msg=result.error.message||'';const k=known.find(x=>msg===x);throw new GatewayError(k||'database_error',k==='insufficient_credits'?402:k==='thread_not_found'?404:k==='profile_incomplete'?403:k?409:503)}return result.data}
 export function botAuthorized(req){
  const secret=process.env.BOT_GATEWAY_SECRET,given=String(req.headers['x-bot-secret']||'');
@@ -42,7 +42,7 @@ export async function authorizeBudget(a,user,requestId,attempt){
  if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
 }
 export function containsPreviewPrivateData(text){return /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text)}
-export async function runGeneration(a,user,body,platform,emit,signal){
+export async function runGeneration(a,user,body,platform,emit,signal,{durable=false}={}){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
  if(platform==='bot'&&body.mode&&body.mode!=='chat')throw new GatewayError('invalid_mode');
@@ -75,7 +75,7 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  if(!preview)try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
- thread=check(await a.rpc('stage2_begin',{p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
+ thread=check(await a.rpc(durable?'stage515_begin':'stage2_begin',{...(durable?{p_durable:true}:{}),p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
  const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false;
  const controller=new AbortController();
  const abort=()=>{cancelled=true;controller.abort()};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
@@ -91,6 +91,8 @@ export async function runGeneration(a,user,body,platform,emit,signal){
   check(await a.from('ai_requests').update({pricing_snapshot:{free_preview:config.free_preview===true,input:config.input_usd_per_million,output:config.output_usd_per_million,cached_input:config.cached_input_usd_per_million,usd_uzs:config.usd_uzs,multiplier:4,max_output_tokens:config.max_output_tokens,max_input_tokens:config.max_input_tokens}}).eq('id',requestId).eq('user_id',user));
   if(platform==='bot')check(await a.from('bot_threads').upsert({user_id:user,conversation_id:thread},{onConflict:'user_id'}));
   emit({type:'start',request_id:requestId,conversation_id:thread,reserved:reserve});
+  if(durable){const flag=check(await a.from('ai_requests').select('cancel_requested').eq('id',requestId).eq('user_id',user).single());if(flag.cancel_requested)abort()}
+  if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   const queueDeadline=Date.now()+25000;
   for(;;){
    const attempt=await admit(a,{user,requestId,tokens,signal:controller.signal,deadline:queueDeadline,emit});
