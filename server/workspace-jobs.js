@@ -21,7 +21,7 @@ export async function drainWorkspaceJob(a,{generate=runGeneration}={}){
  if(state!=='completed'){
   const result=await a.from('ai_requests').select('conversation_id,status').eq('id',j.id).eq('user_id',j.user_id).maybeSingle();
   if(result.error)throw new GatewayError('settlement_pending',503);
-  if(result.data){thread=result.data.conversation_id;if(result.data.status==='completed'){state='completed';code=null}else if(result.data.status==='cancelled'){state='cancelled';code=null}}
+  if(result.data){if(['running','review'].includes(result.data.status))return {state:'pending_reconciliation'};thread=result.data.conversation_id;if(result.data.status==='completed'){state='completed';code=null}else if(result.data.status==='cancelled'){state='cancelled';code=null}}
  }
  const done=await a.rpc('stage511_finish',{p_id:j.id,p_state:state,p_thread:thread,p_code:code});
  if(done.error||!done.data)throw new GatewayError('settlement_pending',503);
