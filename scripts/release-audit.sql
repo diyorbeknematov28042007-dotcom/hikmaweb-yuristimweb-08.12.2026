@@ -11,3 +11,19 @@ select 'bot' as channel,enabled,canary_enabled,last_poll_at from public.bot_queu
 union all select 'workspace',enabled,canary_enabled,last_poll_at from public.workspace_queue_config;
 select code,active,affected_count,checked_at from public.ops_incidents order by code;
 select status,count(*) as runs from cron.job_run_details where end_time>now()-interval '1 day' group by status;
+
+-- Work pipeline aggregate recovery inventory. No identifiers, prompts or checkpoints.
+select enabled as work_pipeline_enabled from public.work_pipeline_config where singleton;
+select state,count(*) as runs from public.work_runs group by state order by state;
+select case
+ when s.state='running' and s.lease_until>now() then 'active_lease'
+ when a.id is null then 'no_request_record'
+ when a.status in ('running','review') then 'accounting_unresolved'
+ when a.status in ('completed','failed','cancelled') then 'terminal_request'
+ else 'unclassified' end as recovery_category,count(*) as steps
+from public.work_steps s join public.work_runs r on r.id=s.run_id
+left join public.ai_requests a on a.id=s.id and a.user_id=r.user_id
+where s.state in ('running','interrupted')
+group by 1 order by 1;
+select count(*) as active_runs_without_approved_ceiling
+from public.work_runs where state in ('queued','running') and max_credits=0;

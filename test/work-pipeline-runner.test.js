@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drainWorkStep,workStepInput} from '../server/work-pipeline-runner.js';
+import {drainWorkStep,workStepInput,workSources} from '../server/work-pipeline-runner.js';
 const config={mode:'work',provider:'openai',model:'synthetic',enabled:true,free_preview:false,input_usd_per_million:1,output_usd_per_million:1,cached_input_usd_per_million:0,usd_uzs:10000,max_input_tokens:12000,max_output_tokens:1024};
 const job={run_id:'run',step_id:'step',user_id:'owner',session_id:'session',lease_token:'lease',ordinal:1,kind:'outline',question:'Synthetic question',previous:[],lang:'uz'};
 function fixture({permit='allowed',beginError=null,cancel=false,settleError=false,claimedJob=job}={}){
@@ -39,4 +39,22 @@ test('cancellation after final stream event prevents successful settlement',asyn
  assert.deepEqual(await drainWorkStep(f.a,opts),{state:'cancelled'});
  const s=f.calls.find(x=>x.name==='stage520_work_settle').args;
  assert.equal(s.p_actual,1);assert.equal(s.p_text,null);
+});
+
+test('Work source registry excludes stale, future, inactive and nonofficial evidence',async()=>{
+ const now=Date.parse('2026-12-12T00:00:00Z');
+ const good={title:'Synthetic legal source',article:'1',official_url:'https://lex.uz/docs/1',excerpt:'Synthetic question',verified_at:'2026-12-11T00:00:00Z',active:true};
+ const rows=[good,{...good,official_url:'https://example.com/docs/1'},{...good,verified_at:'2026-01-01'},{...good,verified_at:'2027-01-01'},{...good,active:false}];
+ const a={from:()=>({select:()=>({eq:()=>({order:()=>({limit:async()=>({data:rows})})})})})};
+ const sources=await workSources(a,'Synthetic question',now);
+ assert.deepEqual(sources,[good]);
+ const {prompt,reserve}=workStepInput(job,config,sources);
+ assert.ok(prompt.includes(good.official_url));assert.ok(!prompt.includes('example.com'));
+ assert.ok(reserve>=workStepInput(job,config).reserve);
+});
+test('source registry failure is not represented as verified evidence',async()=>{
+ assert.deepEqual(await workSources({from:()=>{throw Error('offline')}},'Synthetic question'),[]);
+ const f=fixture({claimedJob:{...job,kind:'finalize'}});
+ assert.deepEqual(await drainWorkStep(f.a,f.opts),{state:'completed'});
+ assert.match(f.calls.find(x=>x.name==='stage520_work_settle').args.p_text,/rasmiy manbadan tekshirilmagan/);
 });
