@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {drainWorkStep,workStepInput} from '../server/work-pipeline-runner.js';
 const config={mode:'work',provider:'openai',model:'synthetic',enabled:true,free_preview:false,input_usd_per_million:1,output_usd_per_million:1,cached_input_usd_per_million:0,usd_uzs:10000,max_input_tokens:12000,max_output_tokens:1024};
 const job={run_id:'run',step_id:'step',user_id:'owner',session_id:'session',lease_token:'lease',ordinal:1,kind:'outline',question:'Synthetic question',previous:[],lang:'uz'};
-function fixture({permit='allowed',beginError=null,cancel=false,settleError=false}={}){
- const calls=[];const a={rpc:async(name,args)=>{calls.push({name,args});if(name==='stage517_work_claim')return {data:job};if(name==='stage520_work_begin')return beginError?{error:{message:beginError}}:{data:'thread'};if(name==='stage55_budget_permit')return {data:permit};if(name==='stage520_work_settle')return settleError?{error:{message:'unknown'}}:{data:{status:args.p_status}};if(name==='stage5_session_deadline')return {data:'valid'};if(name==='stage517_work_finish')return {data:true};throw Error(name)},from:table=>{const q={select:()=>q,update:()=>q,eq:()=>q,single:async()=>({data:table==='ai_modes'?config:table==='ai_capacity'?{enabled:true}:{cancel_requested:cancel}}),then:resolve=>resolve({data:null})};return q}};
+function fixture({permit='allowed',beginError=null,cancel=false,settleError=false,claimedJob=job}={}){
+ const calls=[];const a={rpc:async(name,args)=>{calls.push({name,args});if(name==='stage517_work_claim')return {data:claimedJob};if(name==='stage520_work_begin')return beginError?{error:{message:beginError}}:{data:'thread'};if(name==='stage55_budget_permit')return {data:permit};if(name==='stage520_work_settle')return settleError?{error:{message:'unknown'}}:{data:{status:args.p_status}};if(name==='stage5_session_deadline')return {data:'valid'};if(name==='stage517_work_finish')return {data:true};throw Error(name)},from:table=>{const q={select:()=>q,update:()=>q,eq:()=>q,single:async()=>({data:table==='ai_modes'?config:table==='ai_capacity'?{enabled:true}:{cancel_requested:cancel}}),then:resolve=>resolve({data:null})};return q}};
  const opts={env:{WORK_PIPELINE_EXECUTOR_ENABLED:'true',OPENAI_API_KEY:'synthetic'},admission:async()=>{calls.push({name:'admit'});return 1},report:async()=>{},releaseSlot:async()=>{},watch:()=>()=>{},stream:async function*(){calls.push({name:'stream'});yield {type:'delta',text:'Synthetic output'};yield {type:'usage',input:10,output:10};yield {type:'terminal'}}};
  return {a,opts,calls};
 }
@@ -13,3 +13,30 @@ test('leased step requires reservation, shared capacity and budget before one pr
 test('budget denial, stop and uncertain reservation never contact provider',async()=>{for(const f of [fixture({permit:'limit'}),fixture({cancel:true}),fixture({beginError:'network'}),fixture({beginError:'budget_limit'})]){await drainWorkStep(f.a,f.opts);assert.ok(!f.calls.some(x=>x.name==='stream'))}});
 test('ambiguous settlement never retries provider or settlement',async()=>{const f=fixture({settleError:true});assert.deepEqual(await drainWorkStep(f.a,f.opts),{state:'pending_reconciliation'});assert.equal(f.calls.filter(x=>x.name==='stream').length,1);assert.equal(f.calls.filter(x=>x.name==='stage520_work_settle').length,1)});
 test('input cap rejects oversized checkpoints, and prior sequence is validated',()=>{assert.throws(()=>workStepInput({...job,ordinal:2,previous:[]},config));assert.throws(()=>workStepInput({...job,question:'x'.repeat(20000)},config),e=>e.code==='context_too_long')});
+
+test('invalid claimed input closes the lease without reserving credits or calling provider',async()=>{
+ const f=fixture({claimedJob:{...job,question:'x'.repeat(20000)}});
+ assert.deepEqual(await drainWorkStep(f.a,f.opts),{state:'failed'});
+ const close=f.calls.find(x=>x.name==='stage517_work_finish');
+ assert.equal(close.args.p_error,'context_too_long');
+ assert.equal(close.args.p_lease,'lease');
+ assert.ok(!f.calls.some(x=>['stage520_work_begin','stage520_work_settle','admit','stream'].includes(x.name)));
+});
+test('cancellation racing provider usage preserves known cost without committing output',async()=>{
+ const f=fixture();let stop;
+ const opts={...f.opts,watch:(_a,_u,_id,fn)=>{stop=fn;return ()=>{}},stream:async function*(){
+  yield {type:'delta',text:'Synthetic output'};stop();yield {type:'usage',input:10,output:10};
+ }};
+ assert.deepEqual(await drainWorkStep(f.a,opts),{state:'cancelled'});
+ const s=f.calls.find(x=>x.name==='stage520_work_settle').args;
+ assert.equal(s.p_status,'cancelled');assert.equal(s.p_actual,1);assert.equal(s.p_input,10);assert.equal(s.p_output,10);assert.equal(s.p_text,null);
+});
+test('cancellation after final stream event prevents successful settlement',async()=>{
+ const f=fixture();let stop;
+ const opts={...f.opts,watch:(_a,_u,_id,fn)=>{stop=fn;return ()=>{}},stream:async function*(){
+  yield {type:'delta',text:'Synthetic output'};yield {type:'usage',input:10,output:10};yield {type:'terminal'};stop();
+ }};
+ assert.deepEqual(await drainWorkStep(f.a,opts),{state:'cancelled'});
+ const s=f.calls.find(x=>x.name==='stage520_work_settle').args;
+ assert.equal(s.p_actual,1);assert.equal(s.p_text,null);
+});
