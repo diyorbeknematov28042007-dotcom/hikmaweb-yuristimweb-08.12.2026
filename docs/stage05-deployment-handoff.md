@@ -1,5 +1,7 @@
 # Stage 05 — deployment handoff (2026-12-12)
 
+**Update:** 039/040 were applied and verified on 2026-12-12 after deployment 8ac1315630. Do not execute those scripts again as pending steps. Refer to docs/stage05-closure-evidence.md for latest results. The checklist below is retained as historical rollout guidance.
+
 No manual Vercel deploy or production migration was requested today; the Owner will redeploy after quota becomes available. GitHub automatic deployment may still be triggered by a push. A daily cap error does not guarantee it resets at midnight Tashkent time.
 
 ## After quota is available
