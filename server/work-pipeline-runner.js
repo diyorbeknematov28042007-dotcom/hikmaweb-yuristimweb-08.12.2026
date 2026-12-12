@@ -32,6 +32,14 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
  const timer=setTimeout(()=>controller.abort(),110000);timer.unref?.();
  let unwatch=()=>{};
  const settleArgs={p_user:j.user_id,p_run:j.run_id,p_step:j.step_id,p_lease:j.lease_token};
+ async function finishUnreserved(code){
+  // Only use when no reservation was attempted or when SQL explicitly rejected it.
+  const status=code==='cancelled'?'cancelled':'failed';
+  try{
+   const done=await a.rpc('stage517_work_finish',{p_run:j.run_id,p_step:j.step_id,p_lease:j.lease_token,p_status:status,p_checkpoint:null,p_error:code});
+   return {state:done.error||!done.data?'pending_reconciliation':status};
+  }catch{return {state:'pending_reconciliation'}}
+ }
  async function finish(status,error){
   const cost=usage?calculateCost(config,usage.input,usage.output,usage.cached):null;
   if(usage)read(await a.from('ai_requests').update({cached_input_tokens:usage.cached}).eq('id',j.step_id).eq('user_id',j.user_id));
@@ -40,12 +48,17 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
   return {state:result.status};
  }
  try{
-  const {prompt,messages,reserve,tokens}=workStepInput(j,config);
+  let input;
+  try{input=workStepInput(j,config)}catch(e){
+   // Deterministic validation failure is not an ambiguous credit reservation.
+   return await finishUnreserved(safeCode(e));
+  }
+  const {prompt,messages,reserve,tokens}=input;
   // A lost reserve RPC response is ambiguous. Never claim or execute the same step again.
   const begin=await a.rpc('stage520_work_begin',{...settleArgs,p_model:config.model,p_reserve:reserve});
   if(begin.error){const code=begin.error.message;const definite=['budget_limit','insufficient_credits','cancelled','provider_unconfigured','request_in_progress','invalid_request','thread_not_found'].includes(code);
    if(!definite)return {state:'pending_reconciliation'};
-   const done=await a.rpc('stage517_work_finish',{p_run:j.run_id,p_step:j.step_id,p_lease:j.lease_token,p_status:code==='cancelled'?'cancelled':'failed',p_checkpoint:null,p_error:code});return {state:done.error||!done.data?'pending_reconciliation':code==='cancelled'?'cancelled':'failed'};
+   return await finishUnreserved(code);
   }
   if(!begin.data)return {state:'pending_reconciliation'};
   reserved=true;
@@ -64,11 +77,13 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
   if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   // No automatic provider retry, including HTTP 429: conservative first release.
   for await(const e of stream(config,messages,prompt,controller.signal)){
+   // Preserve usage already delivered by the provider even if cancellation races it.
+   if(e.type==='usage')usage={input:e.input,output:e.output,cached:e.cached||0};
    if(controller.signal.aborted)throw new GatewayError('cancelled',499);
    if(e.type==='delta'){if(output.length+e.text.length>110000)throw new GatewayError('output_limit',502);output+=e.text}
-   if(e.type==='usage')usage={input:e.input,output:e.output,cached:e.cached||0};
    if(e.type==='terminal')terminal=true;
   }
+  if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   if(!terminal||!usage||!output.trim())throw new GatewayError('provider_incomplete',502);
   const cost=calculateCost(config,usage.input,usage.output,usage.cached);
   if(cost.credits>reserve)throw new GatewayError('cost_above_reserve',502);
