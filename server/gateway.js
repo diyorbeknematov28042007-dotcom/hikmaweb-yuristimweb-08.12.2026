@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
-import {GatewayError,validMode,calculateCost,reservation,makePrompt,selectSources,providerStream} from './providers.js';
+import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
+import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
 import {sessionId} from './session-security.js';
@@ -42,7 +43,7 @@ export async function authorizeBudget(a,user,requestId,attempt){
  if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
 }
 export function containsPreviewPrivateData(text){return /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text)}
-export async function runGeneration(a,user,body,platform,emit,signal,{durable=false}={}){
+export async function runGeneration(a,user,body,platform,emit,signal,{durable=false,retrieveSources=null}={}){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
  if(platform==='bot'&&body.mode&&body.mode!=='chat')throw new GatewayError('invalid_mode');
@@ -72,7 +73,11 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(regenerate&&!preview){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  if(preview&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
  let sources=[];
- if(!preview)try{const rows=check(await a.from('legal_sources').select('title,article,official_url,excerpt,verified_at,active').eq('active',true).order('verified_at',{ascending:false}).limit(100));sources=selectSources(rows,text)}catch{/* No source is presented as verified when the registry is unavailable. */}
+ // Live search must be supplied by a trusted server adapter. Never consult stored legal texts.
+ // Free preview is not allowed to forward a user's private question to another provider.
+ if(!preview&&typeof retrieveSources==='function'){
+  try{sources=normalizeLiveSources(await retrieveSources({question:text,lang:body.lang,signal}))}catch{/* Unavailable evidence is not verification. */}
+ }
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
  thread=check(await a.rpc(durable?'stage515_begin':'stage2_begin',{...(durable?{p_durable:true}:{}),p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
