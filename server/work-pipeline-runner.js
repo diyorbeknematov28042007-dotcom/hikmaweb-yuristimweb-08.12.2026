@@ -17,9 +17,9 @@ const unverifiedNotes={
  ru:'Примечание: конкретные правовые нормы в этом ответе не проверены по официальному источнику. Проверьте актуальный текст на https://lex.uz/.',
  en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/.'
 };
-export async function workSources(retrieveSources,question,now=Date.now(),signal){
+export async function workSources(retrieveSources,question,clock=Date.now,signal,lang){
  if(typeof retrieveSources!=='function')return [];
- try{return normalizeLiveSources(await retrieveSources({question,signal}),{now:Math.max(now,Date.now())})}catch{return []}
+ try{return normalizeLiveSources(await retrieveSources({question,signal,lang}),{now:clock()})}catch{return []}
 }
 export function workStepInput(j,config,sources=[]){
  if(!Object.hasOwn(steps,j.kind)||!Number.isInteger(j.ordinal)||j.ordinal<1||j.ordinal>8||typeof j.question!=='string'||!Array.isArray(j.previous)||j.previous.length!==j.ordinal-1||j.previous.some((p,i)=>p.ordinal!==i+1||!Object.hasOwn(steps,p.kind)||typeof p.checkpoint!=='string'))throw new GatewayError('invalid_request');
@@ -61,7 +61,7 @@ export async function drainWorkStep(a,{env=process.env,stream=providerStream,adm
   let input,sources;
   try{
    workStepInput(j,config);
-   sources=await workSources(retrieveSources,j.question,clock(),controller.signal);
+   sources=await workSources(retrieveSources,j.question,clock,controller.signal,j.lang);
    input=workStepInput(j,config,sources);
   }catch(e){
    // Deterministic validation failure is not an ambiguous credit reservation.
