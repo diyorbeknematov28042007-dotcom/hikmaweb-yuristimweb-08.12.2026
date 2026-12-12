@@ -56,5 +56,6 @@ test('missing or failed live retrieval is not presented as verified evidence',as
  assert.deepEqual(await workSources(async()=>{throw Error('offline')},'Synthetic question'),[]);
  const f=fixture({claimedJob:{...job,kind:'finalize'}});
  assert.deepEqual(await drainWorkStep(f.a,f.opts),{state:'completed'});
- assert.match(f.calls.find(x=>x.name==='stage520_work_settle').args.p_text,/rasmiy manbadan tekshirilmagan/);
+ assert.equal(f.calls.find(x=>x.name==='stage520_work_settle').args.p_text,'Synthetic output');
+ assert.match(workStepInput(job,config).prompt,/Explain the limitation once/);
 });
