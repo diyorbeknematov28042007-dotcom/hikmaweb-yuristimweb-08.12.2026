@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
+import {retrieveOfficialArticle} from './live-article.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
@@ -43,7 +44,7 @@ export async function authorizeBudget(a,user,requestId,attempt){
  if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
 }
 export function containsPreviewPrivateData(text){return /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text)}
-export async function runGeneration(a,user,body,platform,emit,signal,{durable=false,retrieveSources=null}={}){
+export async function runGeneration(a,user,body,platform,emit,signal,{durable=false,retrieveSources=retrieveOfficialArticle}={}){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
  if(platform==='bot'&&body.mode&&body.mode!=='chat')throw new GatewayError('invalid_mode');
@@ -73,10 +74,10 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(regenerate&&!preview){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  if(preview&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
  let sources=[];
- // Live search must be supplied by a trusted server adapter. Never consult stored legal texts.
- // Free preview is not allowed to forward a user's private question to another provider.
- if(!preview&&typeof retrieveSources==='function'){
-  try{sources=normalizeLiveSources(await retrieveSources({question:text,lang:body.lang,signal}))}catch{/* Unavailable evidence is not verification. */}
+ // Preview may fetch fixed public document URLs; never forward case facts to a search engine.
+ const retrieve=preview?retrieveOfficialArticle:retrieveSources;
+ if(typeof retrieve==='function'){
+  try{sources=normalizeLiveSources(await retrieve({question:text,lang:body.lang,signal}))}catch{/* Unavailable evidence is not verification. */}
  }
  const prompt=makePrompt(mode,body.lang,config.system_prompt,sources);
  const messages=[...context,{role:'user',content:text}];const reserve=reservation(config,messages,prompt),tokens=admissionTokens(config,messages,prompt);
@@ -124,7 +125,6 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
    }
   }
   if(sources.length){const labels={uz:'Mavzuga oid tekshirilgan ma’lumotnomalar (javobni mustaqil tekshiring)',ru:'Проверенные материалы по теме (проверьте выводы самостоятельно)',en:'Verified reference material on this topic (verify the conclusions independently)'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
-  if(!sources.length){const notes={uz:'Eslatma: ushbu javobdagi aniq qonun normalari rasmiy manbadan tekshirilmagan. Amaldagi tahrirni https://lex.uz/ orqali tekshiring.',ru:'Примечание: конкретные нормы в этом ответе не проверены по официальному источнику. Проверьте действующую редакцию на https://lex.uz/',en:'Note: specific legal provisions in this answer have not been verified against an official source. Check the current text at https://lex.uz/'};const tail='\n\n'+(notes[body.lang]||notes.uz);output+=tail;emit({type:'delta',text:tail})}
   const cost=calculateCost(config,usage.input,usage.output,usage.cached||0);
   const done=await finish('completed',cost.credits>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
  }catch(e){
