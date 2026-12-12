@@ -71,6 +71,13 @@ export default async function handler(req,res){
    const q=await a.from('campus_progress').select('question_id,mark').eq('user_id',user).eq('bank','jpk-midterm-v1');
    if(q.error)throw new GatewayError('database_error',503);return res.json({marks:q.data});
   }
+  if(action==='history_before'){
+   await limit(a,user,'history',60);
+   if(typeof b.conversation_id!=='string'||!/^[-0-9a-f]{36}$/i.test(b.conversation_id)||typeof b.before_id!=='string'||!/^\d{1,18}$/.test(b.before_id)||b.before_id==='0')throw new GatewayError('invalid_request');
+   const q=await a.rpc('stage54_history_before',{p_user:user,p_thread:b.conversation_id,p_before:b.before_id});
+   if(q.error)throw new GatewayError(q.error.message==='thread_not_found'?'thread_not_found':'database_error',q.error.message==='thread_not_found'?404:503);
+   return res.json(q.data);
+  }
   if(action==='history'){await limit(a,user,'history',60);return res.json({messages:await history(a,user,b.conversation_id,b.after_id??null)})}
   if(action==='cancel'){
    await limit(a,user,'cancel',30);
