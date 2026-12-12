@@ -6,6 +6,7 @@ const messages={
  ru:{failed:'Не удалось выполнить запрос. Повторите попытку.',busy:'Предыдущий запрос ещё выполняется.',private:'Отправляйте только общие вопросы без конфиденциальных данных.',limit:'Достигнут лимит AI. Попробуйте позже.',truncated:'Продолжение ответа доступно в истории Yuristim.'},
  en:{failed:'Could not complete the request. Try again.',busy:'Your previous request is still running.',private:'Send only general, non-confidential legal questions.',limit:'AI limit reached. Try again later.',truncated:'Read the rest in your Yuristim conversation history.'}
 };
+const cancelledText={uz:'Vazifa bekor qilindi.',ru:'Задание отменено.',en:'Job cancelled.'};
 const safeCode=e=>typeof e?.code==='string'&&/^[a-z_]{1,64}$/.test(e.code)?e.code:'failed';
 function failureText(t,code){if(['free_preview_notice','free_preview_private'].includes(code))return t.private;if(code==='request_in_progress')return t.busy;if(['gateway_daily_limit','budget_limit','gateway_busy','rate_limited'].includes(code))return t.limit;return t.failed}
 export function chunks(text,max=3500,cap=6,tail=''){
@@ -34,8 +35,8 @@ export async function drainBotJob(a,{generate=runGeneration,deliver=deliverBotAn
   else{
    const thread=await botThread(a,j.user_id);
    try{const result=await generate(a,j.user_id,{request_id:j.id,conversation_id:thread,mode:'chat',lang:j.lang,text:j.question,general_question:true},'bot',()=>{},undefined,{durable:true});
-    if(result.status==='completed'){state='completed';text=result.text||t.failed}else{code='cancelled';text=t.failed}
-   }catch(e){code=safeCode(e);text=failureText(t,code)}
+    if(result.status==='completed'){state='completed';text=result.text||t.failed}else{code='cancelled';text=cancelledText[j.lang]||cancelledText.uz}
+   }catch(e){code=safeCode(e);text=code==='cancelled'?(cancelledText[j.lang]||cancelledText.uz):failureText(t,code)}
    if(text)try{delivery=await deliver(a,j,text)}catch{delivery='unknown'}
   }
  }catch(e){code=safeCode(e)}
