@@ -37,6 +37,10 @@ export async function claimBotUpdate(a,user,id){
  const row=await a.from('bot_updates').insert({user_id:user,update_id:id});
  if(row.error?.code==='23505')return false;check(row);return true;
 }
+export async function authorizeBudget(a,user,requestId,attempt){
+ const q=await a.rpc('stage55_budget_permit',{p_user:user,p_request:requestId,p_attempt:attempt});
+ if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
+}
 export async function runGeneration(a,user,body,platform,emit,signal){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
@@ -85,6 +89,8 @@ export async function runGeneration(a,user,body,platform,emit,signal){
    const attempt=await admit(a,{user,requestId,tokens,signal:controller.signal,deadline:queueDeadline,emit});
    let observed=false;
    try{
+  await authorizeBudget(a,user,requestId,attempt);
+  if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   for await(const event of providerStream(config,messages,prompt,controller.signal)){
    observed=true;
    if(controller.signal.aborted)throw new GatewayError('cancelled');
@@ -110,7 +116,7 @@ export async function runGeneration(a,user,body,platform,emit,signal){
  }catch(e){
   if(e.code==='cancelled')cancelled=true;
   const err=cancelled?'cancelled':e.code||'provider_failed';
-  if(!settled){try{const result=await finish(cancelled?'cancelled':'failed',usage?err:err+'_unknown_usage');if(cancelled){emit({type:'done',...result});return {...result,text:output}}}catch{console.error('stage2 settlement failed',{request_id:requestId});throw new GatewayError('settlement_pending',503)}}
+  if(!settled){try{const result=await finish(cancelled?'cancelled':'failed',usage?err:err+'_unknown_usage');if(cancelled){emit({type:'done',...result});return {...result,text:output}}}catch{console.error('stage2 settlement failed');throw new GatewayError('settlement_pending',503)}}
   throw new GatewayError(err,e.status||502);
- }finally{unwatch();clearTimeout(timer);signal?.removeEventListener('abort',abort);await release(a,user,requestId).catch(()=>console.error('stage21 release deferred',{request_id:requestId}))}
+ }finally{unwatch();clearTimeout(timer);signal?.removeEventListener('abort',abort);await release(a,user,requestId).catch(()=>console.error('stage21 release deferred'))}
 }
