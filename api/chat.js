@@ -20,10 +20,10 @@ export default async function handler(req,res){
    const id=String(process.env.OPS_ADMIN_CHAT_ID||'');
    if(!/^[1-9][0-9]{0,15}$/.test(id)||!Number.isSafeInteger(b.telegram_id)||String(b.telegram_id)!==id)throw new GatewayError('unauthorized',403);
    const q=await a.from('ops_incidents').select('code,active,affected_count,checked_at').order('code');
-   const bot=await a.from('bot_queue_config').select('enabled,last_poll_at').single();
+   const bot=await a.from('bot_queue_config').select('enabled,canary_enabled,last_poll_at').single();
    if(q.error||bot.error)throw new GatewayError('database_error',503);
    const checked=q.data.map(x=>Date.parse(x.checked_at)).filter(Number.isFinite);
-   return res.json({active:q.data.filter(x=>x.active).length,checked_at:checked.length?new Date(Math.min(...checked)).toISOString():null,queue_enabled:bot.data.enabled,consumer_recent:Date.now()-Date.parse(bot.data.last_poll_at)<180000});
+   return res.json({active:q.data.filter(x=>x.active).length,checked_at:checked.length?new Date(Math.min(...checked)).toISOString():null,queue_enabled:bot.data.enabled,canary_enabled:bot.data.canary_enabled,consumer_recent:Date.now()-Date.parse(bot.data.last_poll_at)<180000});
   }
   if(action==='ops_alert_drain'){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
@@ -38,7 +38,9 @@ export default async function handler(req,res){
    await limit(a,user,'bot_enqueue',12);
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
    if(containsPreviewPrivateData(b.text))return res.json({state:'private'});
-   const q=await a.rpc('stage56_enqueue',{p_user:user,p_telegram:b.telegram_id,p_update:b.update_id,p_question:b.text,p_lang:b.lang});
+   const canary=b.canary===true;
+   if(canary&&(!Number.isSafeInteger(b.telegram_id)||String(b.telegram_id)!==String(process.env.OPS_ADMIN_CHAT_ID||'')))throw new GatewayError('unauthorized',403);
+   const q=await a.rpc('stage59_enqueue',{p_user:user,p_telegram:b.telegram_id,p_update:b.update_id,p_question:b.text,p_lang:b.lang,p_canary:canary});
    if(q.error)throw new GatewayError('database_error',503);
    return res.json({state:q.data});
   }
