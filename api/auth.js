@@ -29,7 +29,7 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions'];
+ const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions','recovery_status','recover_password'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
@@ -114,6 +114,24 @@ export default async function handler(req,res){
  if(error||!user)return res.status(401).json({code:'session_expired'});
  const until=await sessionDeadline(a,user.id,token);if(!until)return res.status(401).json({code:'session_expired'});
  if(b.action==='logout'){const r=await a.auth.admin.signOut(token,'local');if(r.error)throw Error('Sessiya yopilmadi');if(b.platform==='mini')clearMiniCookie(res,true);return res.json({ok:true});}
+ if(b.action==='recovery_status'||b.action==='recover_password'){
+  const sid=sessionId(token);if(!sid)return res.status(401).json({code:'session_expired'});
+  if(b.action==='recovery_status'){
+   const q=await a.rpc('stage53_recovery_allowed',{p_user:user.id,p_session:sid});
+   if(q.error)return res.status(503).json({code:'unavailable'});return res.json({allowed:q.data===true});
+  }
+  if(b.confirm!==true||typeof b.new_password!=='string'||b.new_password.length<8||Buffer.byteLength(b.new_password,'utf8')>72)return res.status(400).json({code:'invalid_password'});
+  const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage53-recovery:'+user.id,p_limit:3,p_seconds:3600});
+  if(quota.error)return res.status(503).json({code:'unavailable'});if(!quota.data)return res.status(429).json({code:'rate_limited'});
+  const claim=await a.rpc('stage53_claim_recovery',{p_user:user.id,p_session:sid});
+  if(claim.error)return res.status(503).json({code:'unavailable'});if(!claim.data)return res.status(403).json({code:'fresh_telegram_required'});
+  // First block all other app sessions. If revocation fails, do not change password.
+  const revoked=await a.rpc('stage53_revoke',{p_user:user.id,p_current:sid,p_target:null});
+  if(revoked.error)return res.status(503).json({code:'unavailable'});
+  const changed=await a.auth.admin.updateUserById(user.id,{password:b.new_password});
+  if(changed.error)return res.status(400).json({code:'password_change_failed'});
+  return res.json({ok:true});
+ }
  if(b.action==='active_sessions'||b.action==='revoke_sessions'){
   const sid=sessionId(token);if(!sid)return res.status(401).json({code:'session_expired'});
   if(b.action==='active_sessions'){
