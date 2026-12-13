@@ -74,11 +74,11 @@ function credentials(reg){
   if(reg){
    const d=await api('register',{username,password});
    if(!d.session){try{save((await api('login',{username,password})).session)}catch{credentials(false);$('#username').value=username;setError('createdLogin');return}}else save(d.session);
-   setPending(true);protect();
+   setPending(true);if(d.resumed){await loadProfile(()=>credentials(true));return}protect();
   }else{save((await api('login',{username,password})).session);await loadProfile(()=>credentials(false))}
  },telegram:()=>guide(false)},home);
  if(reg){const u=$('#username'),p=$('#password'),hint=$('#usernameHint'),passHint=$('#passwordHint');
-  u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':'bad');hint.textContent=t(d.available?'available':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
+  u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':d.state==='pending'?'':'bad');hint.textContent=t(d.available?'available':d.state==='pending'?'pendingUsername':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
   p.addEventListener('input',()=>{passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');passHint.textContent=t('passHint')})
  }
 }
