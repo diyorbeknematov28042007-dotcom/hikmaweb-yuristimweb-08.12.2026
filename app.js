@@ -42,6 +42,7 @@ function render(kind,html,handlers={},previous=null,retry=null){
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
  screen.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('submit')?.click()});
  screen.scrollTop=0;
+ syncAuthViewport();
  window.scrollTo(0,0);
 }
 function restoreScreen(kind){switch(kind){case'home':return home();case'login':return credentials(false);case'register':return credentials(true);case'protect':return protect();case'guide-link':return guide(true);case'guide-login':return guide(false);case'name':return nameScreen();case'success':return success();case'welcome':return welcome();default:return home()}}
@@ -151,10 +152,21 @@ async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'nul
 function syncAuthViewport(){
  const height=window.visualViewport?.height||window.innerHeight;
  if(Number.isFinite(height)&&height>0)document.documentElement.style.setProperty('--auth-viewport',Math.floor(height)+'px');
+ const shell=document.getElementById('shell'),focused=document.activeElement;
+ const editing=current?.kind!=='chat'&&focused?.matches('input')&&screen.contains(focused);
+ shell.classList.toggle('auth-editing',Boolean(editing));
+ if(editing)requestAnimationFrame(()=>{
+  if(document.activeElement!==focused||!screen.contains(focused))return;
+  const box=(focused.closest('.field')||focused).getBoundingClientRect(),view=screen.getBoundingClientRect();
+  if(box.bottom>view.bottom-14)screen.scrollTop+=box.bottom-view.bottom+14;
+  else if(box.top<view.top+14)screen.scrollTop+=box.top-view.top-14;
+ });
 }
 syncAuthViewport();
 window.addEventListener('resize',syncAuthViewport);
 window.visualViewport?.addEventListener('resize',syncAuthViewport);
+document.addEventListener('focusin',syncAuthViewport);
+document.addEventListener('focusout',()=>requestAnimationFrame(syncAuthViewport));
 function safeArea(){if(!mini)return;const s=tg.safeAreaInset||{},c=tg.contentSafeAreaInset||{};document.documentElement.style.setProperty('--tg-top',(Math.max(0,Number(s.top)||0)+Math.max(0,Number(c.top)||0))+'px');document.documentElement.style.setProperty('--tg-bottom',(Math.max(0,Number(s.bottom)||0)+Math.max(0,Number(c.bottom)||0))+'px')}
 if(mini){try{tg.ready();tg.expand();safeArea();tg.onEvent('safeAreaChanged',safeArea);tg.onEvent('contentSafeAreaChanged',safeArea)}catch{}}
 window.addEventListener('pageshow',e=>{if(e.persisted&&current?.kind==='loading'){busy=false;const retry=current.retry||home;retry();setBusy(false)}});
