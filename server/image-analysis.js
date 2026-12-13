@@ -65,7 +65,7 @@ export async function claimImageMessage(a,user,ids,config,text,{env=process.env,
  if(!Array.isArray(rows)||rows.length!==ids.length||rows.some(x=>!ids.includes(x.id)||x.state!=='consumed'))fail('attachment_not_ready',409);
  validateAttachmentBatch(rows,user,limits.count===10,{clock});
  const files=[];
- try{for(const id of ids){const row=rows.find(x=>x.id===id);const f=await readPrivateAttachment(a.storage,{...row,state:'ready'},user,{clock});imageDimensions(f.bytes,f.mime);files.push(f)}return buildImageMessage(config,text,files,{approvedPaidModel:true})}
+ try{for(const id of ids){const row=rows.find(x=>x.id===id);const f=await readPrivateAttachment(a.storage,{...row,state:'ready'},user,{clock});files.push(f);imageDimensions(f.bytes,f.mime)}return buildImageMessage(config,text,files,{approvedPaidModel:true})}
  catch(e){if(e instanceof GatewayError)throw e;fail(['attachment_type','attachment_invalid','attachment_expired','attachment_not_ready'].includes(e?.code)?e.code:'attachment_invalid',400)}
  finally{for(const f of files)f.bytes.fill(0)}
 }
