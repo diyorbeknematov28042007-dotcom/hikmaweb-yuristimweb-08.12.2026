@@ -35,7 +35,7 @@ Muloqot (chat) — kundalik huquqiy savollar; Ish (work) — murakkab tahlil, hu
 | Database | Supabase Yuristimweb, oxirgi qo‘llangan schema 044 |
 | Stage 05 | Texnik ishlar rivojlangan, yakuniy release gate ochiq |
 
-**Hozir Owner kodlash ishlarini vaqtincha to‘xtatgan.** Bu README yozilishi yangi funksiyani yoqish, pullik tarif, migration, maxfiy kalit rotatsiyasi yoki qo‘lda deployment uchun ruxsat emas. Git integratsiyasi README commitlari uchun ham avtomatik build boshlashi mumkin. Limitni chetlab o‘tmang; qayta urinishdan avval yangi SHA bo‘yicha mavjud deploymentni tekshiring. Limitning Toshkent yarim tunida yangilanishi tasdiqlanmagan.
+**Owner Design Update 01 — Winter Edition dizayn ishlarini tasdiqlagan.** Bu README yozilishi yangi funksiyani yoqish, pullik tarif, migration, maxfiy kalit rotatsiyasi yoki qo‘lda deployment uchun ruxsat emas. Git integratsiyasi README commitlari uchun ham avtomatik build boshlashi mumkin. Limitni chetlab o‘tmang; qayta urinishdan avval yangi SHA bo‘yicha mavjud deploymentni tekshiring. Limitning Toshkent yarim tunida yangilanishi tasdiqlanmagan.
 
 ### Oxirgi o‘zgarishlar (05.20 dan keyin)
 - PR #1: Work ijro xatolari, kredit rezervidan oldingi validatsiya va bekor qilish vaqtida ma'lum token sarfini saqlash.
@@ -188,6 +188,15 @@ Brend: asosiy zumrad #00865F, to‘q #005C40, yumshoq #F0FAF5, matn #101114, mut
 Suhbatlar: qidirish, nomlash, pin/unpin, archive/restore, soft delete, owner scope. Archived read-only, deleted oddiy API orqali ko‘rinmaydi. Initial latest 200, older 50/page, incremental sync. Profile: ism, username, Telegram, Free/Pro, kredit lotlari va ledger, usage, parol, xavfsizlik, til/mavzu, privacy, AI jobs.
 
 Fayllar (Work UI): text-based PDF, DOCX, TXT, MD, CSV, JSON; browser-local text extraction, foydalanuvchi yuborganda matn providerga yuboriladi va chat history da qolishi mumkin. Original binary fayllar saqlanmaydi. OCR, skan JPG/PNG tahlili, legacy DOC, to‘liq PDF yaratish va Live Voice joriy emas. Word eksport — formatlangan matnli draft; browser speech input/read aloud imkoniyati qurilmaga bog‘liq. Work production disabled bo‘lgani uchun bu funksiyalarni faol xizmat deb reklama qilmang.
+
+
+### Design Update 01 — Winter Edition (2026-12-13)
+
+Owner tasdiqlagan UI: mavjud qor effekti va original logo saqlanadi; Muloqot | Ish teng 50/50 segment va silliq siljiydigan fon; yon menyu panel-left-open, qo‘shimcha imkoniyat paperclip, ovoz audio-lines, yuborish arrow-up, profil ism bosh harflaridan yumaloq zumrad avatar. Asosiy login bloki (logo, shior va ikkala tugma) responsiv pastroqqa tushirilgan, til boshqaruvi va auth pastki xavfsiz zonasi saqlangan.
+
+Profil: ixcham kredit balansi, haqiqiy weekly lot granted/remaining qiymatlari mavjud bo‘lgandagina progress; batafsil hamyon, tarix va AI sarfi alohida sahifada. Hisob, Xizmatlar, Sozlamalar guruhlari; Telegram identifikatori, login usullari, recovery va sessiyalar Xavfsizlik va kirish bo‘limida, tariflar obuna bo‘limidan ochiladi. Auth funksiyalari, kredit hisoblash va ruxsatlar o‘zgarmagan.
+
+Yuklanish: SVG qorbola va qishki personaj, lokal UZ/RU/EN mavsumiy iboralar (jonli ob-havo da'vosi yo‘q), uch nuqta, skeleton, reduced motion. Animatsiyalar haqiqiy loading holatiga bog‘langan, sun'iy kutish yo‘q. Backend, DB, Worker, provider va rejim flaglari o‘zgartirilmagan. CI va real iPhone / Telegram Mini App vizual sinovi alohida tasdiqlanadi. Vercel limit holati qayta tekshirilmasdan production yangilangan deb hisoblanmasin.
 
 ## 10. Lokal ishga tushirish
 
