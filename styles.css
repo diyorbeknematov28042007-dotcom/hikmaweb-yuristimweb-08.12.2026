@@ -93,3 +93,11 @@ html,body{height:100%;overflow:hidden}.langs button{min-height:44px;min-width:44
 @keyframes winter-busy{to{opacity:.25}}
 @media(max-height:600px){.screen.home{padding-top:clamp(12px,6dvh,36px);gap:14px}.screen.winter-loading{justify-content:flex-start;gap:8px}.winter-art{width:clamp(88px,19dvh,120px)}}
 @media(prefers-reduced-motion:reduce){.winter-character,.winter-scarf,.winter-mittens,.winter-dots i,.screen.auth-busy .btn.primary:disabled>span::after{animation:none!important}}
+
+/* Auth forms must retain intrinsic height; the inner screen scrolls instead of shrinking the form. */
+#shell:not(.chat-active) .screen>*{flex-shrink:0}
+#shell:not(.chat-active) .screen form>*{flex-shrink:0}
+#shell:not(.chat-active).auth-editing{padding-bottom:calc(max(var(--safe-bottom),var(--tg-bottom,0px)) + 8px)}
+#shell:not(.chat-active).auth-editing>footer{display:none}
+#shell:not(.chat-active).auth-editing .screen{padding-top:8px;scroll-padding-block:14px;overscroll-behavior-y:contain}
+#shell:not(.chat-active).auth-editing .feature-icon{display:none}
