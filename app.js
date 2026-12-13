@@ -58,7 +58,7 @@ async function api(act,body={}){
   if(session.yuristim_expires_at&&session.yuristim_expires_at<=Date.now()/1000){save(null);throw fail('expired')}
   if(session.expires_at<=Date.now()/1000+30)await refreshSession();
  }
- body={...body,platform:mini?'mini':'web',...(mini&&['login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
+ body={...body,platform:mini?'mini':'web',...(mini&&['register','login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
  const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',refresh:'unavailable'})[act]||'failed';
  return request('/api/auth',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action:act,...body})},fallback)
 }
