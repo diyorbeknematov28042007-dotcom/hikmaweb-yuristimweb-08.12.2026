@@ -108,3 +108,11 @@ test('shared notice uses account acknowledgement, versioned button, and the offi
   assert.equal(acks,1);
  }finally{globalThis.fetch=original}
 });
+
+test('Telegram write permission service updates are not AI questions or media messages',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;
+ try{
+  const req=new Request('https://worker.example/',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'webhook'},body:JSON.stringify({update_id:900,message:{from:{id:123,language_code:'uz'},chat:{id:123,type:'private'},write_access_allowed:{from_request:true}}})});
+  const res=await worker.fetch(req,f.env);assert.equal(res.status,200);assert.equal(f.calls.length,0);
+ }finally{globalThis.fetch=original}
+});
