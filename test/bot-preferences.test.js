@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker,{readBotPreferences,writeBotPreference,botLanguage} from '../bot/worker.js';
+
+function fixture(){
+ const rows=new Map(),calls=[];
+ const db={prepare(sql){return {bind(id,value){return {
+  async first(){return rows.get(id)||null},
+  async run(){const row=rows.get(id)||{lang:null,consent_until:0};if(sql.includes('SET lang='))row.lang=value;else row.consent_until=value;rows.set(id,row);return {success:true}}
+ }}}}};
+ const env={APP_URL:'https://yuristimweb.vercel.app',TELEGRAM_BOT_TOKEN:'mock',TELEGRAM_WEBHOOK_SECRET:'webhook',BOT_GATEWAY_SECRET:'gateway',BOT_PREFS:db};
+ let id=1,registered=true;
+ const make=(text,action,from=123)=>new Request('https://worker.example/',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'webhook'},body:JSON.stringify({update_id:id++,...(action?{callback_query:{id:'q',from:{id:from,language_code:'uz'},data:action,message:{chat:{id:from,type:'private'},text:'/start'}}}:{message:{from:{id:from,language_code:'uz'},chat:{id:from,type:'private'},text}})})});
+ const fetcher=async(url,opts)=>{const path=new URL(url).pathname,d=JSON.parse(opts.body);calls.push({path,d,headers:opts.headers});if(path==='/api/bot')return Response.json({registered});if(path==='/api/chat')return Response.json(d.action==='bot_enqueue'?{state:'queued'}:{balance:2000,events:[]});return Response.json({ok:true})};
+ return {env,rows,calls,make,fetcher,unregister:()=>registered=false};
+}
+test('bot preference writes are independent, expiry and fail-closed defaults',async()=>{
+ const f=fixture(),now=1000;
+ assert.equal(botLanguage('ru-RU'),'ru');
+ assert.equal((await readBotPreferences(f.env,123,now)).consent,false);
+ await writeBotPreference(f.env,123,{lang:'en'},now);
+ await writeBotPreference(f.env,123,{consent:true},now);
+ assert.deepEqual(await readBotPreferences(f.env,123,now),{available:true,lang:'en',consent:true});
+ assert.equal((await readBotPreferences(f.env,123,now+31*86400000)).consent,false);
+ await writeBotPreference(f.env,123,{consent:false},now);
+ assert.equal((await readBotPreferences(f.env,123,now)).lang,'en');
+ assert.equal((await readBotPreferences({},123,now)).consent,false);
+});
+test('ordinary questions need consent, language persists, revocation blocks ordinary messages, legacy ask remains',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;
+ try{
+  await worker.fetch(f.make('Aliment nima?'),f.env);
+  assert.equal(f.calls.some(c=>c.d.action==='bot_enqueue'),false);
+  await worker.fetch(f.make('', 'lang:en'),f.env);
+  assert.equal((await readBotPreferences(f.env,123)).lang,'en');
+  await worker.fetch(f.make('','consent:agree'),f.env);
+  await worker.fetch(f.make('Alimony rules?'),f.env);
+  let jobs=f.calls.filter(c=>c.d.action==='bot_enqueue');
+  assert.equal(jobs.length,1);assert.equal(jobs[0].d.lang,'en');assert.equal(jobs[0].d.general_question,true);
+  await worker.fetch(f.make('', 'consent:revoke'),f.env);
+  await worker.fetch(f.make('Private question'),f.env);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,1);
+  await worker.fetch(f.make('/ask General rules?'),f.env);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,2);
+  await worker.fetch(f.make('/nonsense'),f.env);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,2);
+  await worker.fetch(f.make('/menu'),f.env);
+  const reply=f.calls.filter(c=>c.path.endsWith('/sendMessage')).at(-1);
+  assert.ok(reply.d.reply_markup.inline_keyboard.flat().some(b=>b.web_app?.url===f.env.APP_URL));
+  assert.ok(reply.d.reply_markup.inline_keyboard.flat().some(b=>b.callback_data==='settings'));
+ }finally{globalThis.fetch=original}
+});
+test('unregistered user keeps Mini App login URL and may choose language; no AI enqueue',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;f.unregister();
+ try{
+  await worker.fetch(f.make('/start'),f.env);
+  const reply=f.calls.filter(c=>c.path.endsWith('/sendMessage')).at(-1);
+  assert.equal(reply.d.reply_markup.inline_keyboard[0][0].web_app.url,f.env.APP_URL);
+  await worker.fetch(f.make('','lang:ru'),f.env);
+  assert.equal((await readBotPreferences(f.env,123)).lang,'ru');
+  await worker.fetch(f.make('','consent:agree'),f.env);
+  assert.equal((await readBotPreferences(f.env,123)).consent,false);
+  assert.equal(f.calls.some(c=>c.d.action==='bot_enqueue'),false);
+ }finally{globalThis.fetch=original}
+});
+test('without settings database, ordinary question fails closed and explicit ask works',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;delete f.env.BOT_PREFS;
+ try{await worker.fetch(f.make('Salom'),f.env);assert.equal(f.calls.some(c=>c.d.action==='bot_enqueue'),false);await worker.fetch(f.make('/ask Salom'),f.env);assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,1)}finally{globalThis.fetch=original}
+});
