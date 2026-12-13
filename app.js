@@ -58,7 +58,7 @@ async function api(act,body={}){
   if(session.yuristim_expires_at&&session.yuristim_expires_at<=Date.now()/1000){save(null);throw fail('expired')}
   if(session.expires_at<=Date.now()/1000+30)await refreshSession();
  }
- body={...body,platform:mini?'mini':'web',...(mini&&['login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
+ body={...body,platform:mini?'mini':'web',...(mini&&['register','login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
  const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',refresh:'unavailable'})[act]||'failed';
  return request('/api/auth',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action:act,...body})},fallback)
 }
@@ -74,11 +74,11 @@ function credentials(reg){
   if(reg){
    const d=await api('register',{username,password});
    if(!d.session){try{save((await api('login',{username,password})).session)}catch{credentials(false);$('#username').value=username;setError('createdLogin');return}}else save(d.session);
-   setPending(true);protect();
+   setPending(true);if(d.resumed){await loadProfile(()=>credentials(true));return}protect();
   }else{save((await api('login',{username,password})).session);await loadProfile(()=>credentials(false))}
  },telegram:()=>guide(false)},home);
  if(reg){const u=$('#username'),p=$('#password'),hint=$('#usernameHint'),passHint=$('#passwordHint');
-  u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':'bad');hint.textContent=t(d.available?'available':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
+  u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':d.state==='pending'?'':'bad');hint.textContent=t(d.available?'available':d.state==='pending'?'pendingUsername':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
   p.addEventListener('input',()=>{passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');passHint.textContent=t('passHint')})
  }
 }

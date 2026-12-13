@@ -8,6 +8,7 @@ const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVI
 const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const email=u=>u+'@accounts.yuristim.invalid';
 const norm=u=>String(u??'').trim().replace(/^@/,'').toLowerCase();
+export function registrationStatus(profile){return !profile?'available':profile.onboarding_completed===true?'taken':'pending'}
 function proofError(code){return Object.assign(new Error(code),{code})}
 export function verifyTelegram(raw,maxAge=300){
  if(typeof raw!=='string'||raw.length>16384||!process.env.TELEGRAM_BOT_TOKEN)throw Error('Telegram tasdiqlanmadi');
@@ -42,13 +43,21 @@ export default async function handler(req,res){
  if(!limit.data)return res.status(429).json({error:'Juda ko‘p urinish. Bir daqiqadan keyin urinib ko‘ring.'});
  if(b.action==='username_available'){
  if(!/^[a-z0-9_]{8,64}$/.test(u))return res.status(400).json({code:'invalid_username'});
- const p=await a.from('profiles').select('id').eq('username',u).maybeSingle();
+ const p=await a.from('profiles').select('id,onboarding_completed').eq('username',u).maybeSingle();
  if(p.error)return res.status(503).json({code:'unavailable'});
- return res.json({available:!p.data});
+ const state=registrationStatus(p.data);return res.json({available:state==='available',state});
  }
  if(b.action==='register'||b.action==='login'){
  if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||Buffer.byteLength(b.password,'utf8')>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
+ let resumeRegistration=false,resumeUser=null;
  if(b.action==='register'){
+ const existing=await a.from('profiles').select('id,onboarding_completed').eq('username',u).maybeSingle();
+ if(existing.error)return res.status(503).json({code:'unavailable'});
+ const state=registrationStatus(existing.data);
+ if(state==='taken')return res.status(409).json({code:'username_taken'});
+ if(state==='pending'){resumeRegistration=true;resumeUser=existing.data.id}
+ }
+ if(b.action==='register'&&!resumeRegistration){
  if(weakNewPassword(b.password,u))return res.status(400).json({code:'weak_password'});
  const {data,error}=await a.auth.admin.createUser({email:email(u),password:b.password,email_confirm:true});
  if(error) return res.status(400).json({code:error.code==='email_exists'||error.code==='user_already_exists'?'username_taken':'register_failed',error:'Hisob yaratilmadi'});
@@ -60,10 +69,11 @@ export default async function handler(req,res){
  const accountLimit=await a.rpc('take_auth_rate_limit',{p_bucket:'login-account:'+createHash('sha256').update(u).digest('hex'),p_limit:20,p_seconds:300});
  if(accountLimit.error)return res.status(503).json({code:'unavailable'});if(!accountLimit.data)return res.status(429).json({code:'rate_limited'});
  const {data,error}=await c.auth.signInWithPassword({email:email(u),password:b.password});
- if(error)return res.status(401).json({code:'invalid_login',error:'Username yoki parol xato'});
- const s=await verifiedSession(a,data.session);const platform=b.platform==='mini'?'mini':'web';
+ if(error)return res.status(401).json({code:resumeRegistration?'pending_registration_password':'invalid_login',error:'Username yoki parol xato'});
+ const s=await verifiedSession(a,data.session);
+ if(resumeRegistration&&s.user.id!==resumeUser){await c.auth.signOut({scope:'local'});return res.status(409).json({code:'username_taken'})}const platform=b.platform==='mini'?'mini':'web';
  if(platform==='mini'){const tg=verifyTelegram(b.initData);const p=await a.from('profiles').select('telegram_id').eq('id',s.user.id).single();if(p.error)throw Error('profile');if(p.data.telegram_id!==null&&String(p.data.telegram_id)!==String(tg.id)){await c.auth.signOut({scope:'local'});return res.status(403).json({code:'telegram_account_mismatch'})}if(p.data.telegram_id!==null)setMiniCookie(res,s,tg.id)}
- await recordLogin(a,s,'password',platform);return res.json({session:s});
+ await recordLogin(a,s,'password',platform);return res.json({session:s,...(resumeRegistration?{resumed:true}:{})});
  }
  if(b.action==='telegram_login'||b.action==='mini_resume'){
  const resume=b.action==='mini_resume',stored=resume?miniCookie(req):null;
