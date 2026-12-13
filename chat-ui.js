@@ -120,14 +120,14 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(disposed||busy||mode!=='chat'||dialog.open||noticeDialog.open||liveDialog.open)return;
   stopAttachment();textarea.blur();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();
   liveDialog.replaceChildren();liveDialog.setAttribute('aria-labelledby','live-owl-title');
-  const head=el('header','live-owl-header'),title=el('h2','',l.brand);title.id='live-owl-title';
+  const head=el('div','live-owl-header'),title=el('h2','',l.brand);title.id='live-owl-title';
   const back=iconBtn('close',t('close'),()=>end(),'live-owl-back');head.append(back,title,el('span','live-owl-header-space'));
   const center=el('div','live-owl-center'),orb=el('div','live-owl-orb'),halo=el('span','live-owl-halo'),image=el('img','live-owl-image');image.src='/logo.svg';image.alt='';image.draggable=false;orb.setAttribute('aria-hidden','true');orb.append(halo,image);orb.dataset.state='ready';
   const state=el('p','live-owl-state',l.ready);state.setAttribute('role','status');
   const seconds=el('p','live-owl-seconds','02:00');seconds.setAttribute('aria-label',lang==='uz'?'Qolgan vaqt':lang==='ru'?'Оставшееся время':'Time remaining');
   center.append(orb,state,seconds);
   const transcript=el('div','live-owl-transcript');transcript.hidden=true;let lines=[],captionOn=false,session=null,ended=false;
-  const footer=el('footer','live-owl-footer'),notice=el('p','live-owl-notice',l.notice),start=textBtn(l.start,begin,'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');
+  const footer=el('div','live-owl-footer'),notice=el('p','live-owl-notice',l.notice),start=textBtn(l.start,begin,'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');
   function control(path,label,fn,cls=''){const group=el('div','live-owl-control'),b=iconBtn(path,label,fn,'live-owl-button '+cls),txt=el('span','',label);group.append(b,txt);return {group,b,txt}}
   const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.b.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.b.setAttribute('aria-pressed',String(off));mute.b.setAttribute('aria-label',off?l.unmute:l.mute);mute.b.title=off?l.unmute:l.mute;mute.txt.textContent=off?l.unmute:l.mute});
   const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.b.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
@@ -145,7 +145,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    liveSession=session;session.start();
   }
   function cleanup(){if(ended)return;ended=true;session?.close();session=null;liveSession=null;lines=[];transcript.replaceChildren()}
-  function end(){cleanup();if(liveDialog.open)liveDialog.close()}
+  function end(){cleanup();if(liveDialog.open)liveDialog.close();if(!disposed)mic.focus({preventScroll:true})}
   liveDialog.addEventListener('close',cleanup,{once:true});liveDialog.showModal();start.focus({preventScroll:true});
  }
 
