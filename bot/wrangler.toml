@@ -7,3 +7,9 @@ APP_URL = "https://yuristimweb.vercel.app"
 
 [triggers]
 crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "BOT_PREFS"
+database_name = "yuristim-bot-preferences"
+database_id = "f3c440e0-d9e0-4a06-bece-3e4e05657975"
+migrations_dir = "migrations"
