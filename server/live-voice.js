@@ -45,3 +45,16 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  // Return only the single-use token. Never log response, permanent key, audio or transcript.
  return {token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,seconds:LIVE_SECONDS};
 }
+
+export async function liveNoticeStatus(a,user){
+ const r=await a.from('live_voice_notice_ack').select('notice_version').eq('user_id',user).maybeSingle();
+ if(r.error)fail('database_error',503);
+ return r.data?.notice_version===LIVE_CONSENT;
+}
+export async function writeLiveNotice(a,user,acknowledge){
+ const q=acknowledge
+  ?await a.from('live_voice_notice_ack').upsert({user_id:user,notice_version:LIVE_CONSENT,acknowledged_at:new Date().toISOString()},{onConflict:'user_id'})
+  :await a.from('live_voice_notice_ack').delete().eq('user_id',user);
+ if(q.error)fail('database_error',503);
+ return liveNoticeStatus(a,user);
+}
