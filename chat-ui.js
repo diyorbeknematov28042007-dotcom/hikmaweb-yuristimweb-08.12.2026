@@ -5,6 +5,7 @@ import {mountCampus} from './campus-ui.js';
 import {mountProfile,avatarInitials} from './profile-ui.js';
 import {createReadCache} from './workspace-cache.js';
 import {runAttachmentUpload,validateUploadFile} from './attachment-upload.js';
+import {createLiveSession,supportedLive} from './live-voice.js';
 // Shared Web and Telegram Mini App workspace; provider credentials stay on the server.
 const W={
 uz:{ask:'Huquqiy savolingizni bering',chat:'Muloqot',work:'Ish',placeholder:'Savolingizni yozing…',menu:'Menyu',profile:'Profil',new:'Yangi suhbat',history:'Suhbatlar',empty:'Suhbatlar mavjud emas',credits:'Kredit',loading:'Ma’lumotlar yuklanmoqda…',disabled:'AI hali faollashtirilmagan. Model va API sozlamalari kutilmoqda.',send:'Yuborish',stop:'To‘xtatish',copy:'Nusxalash',copied:'Nusxalandi',listen:'Ovozli o‘qish',regen:'Qayta generatsiya',add:'Qo‘shimcha imkoniyatlar',mic:'Ovozli savol',signout:'Chiqish',theme:'Mavzu',light:'Kunduzgi',dark:'Tungi',system:'Tizim',language:'Til',close:'Yopish',file:'Hujjatlar va fayllar',fileHint:'PDF, DOCX, TXT, MD, CSV, JSON · hajm va kontekst cheklovlari amal qiladi',workOnly:'Fayllar faqat Ish rejimida.',document:'Hujjat yaratish',documentPrompt:'Quyidagi ma’lumotlar asosida rasmiy hujjat loyihasini tuzing: ',export:'Word faylni yuklash',scanUnsupported:'Skanerlangan PDF uchun OCR kerak. Hozircha matnli PDF yuklang.',unsupported:'Bu qurilmada ovozli kiritish mavjud emas.',voiceInfo:'Ovozli kiritish qurilmangiz yoki brauzer xizmati orqali ishlashi mumkin.',fileError:'Fayl formati, hajmi yoki ajratilgan matn chegaradan oshdi.',remove:'Olib tashlash',failed:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',insufficient_credits:'Kredit yetarli emas.',provider_unconfigured:'AI modeli hali faollashtirilmagan.',request_in_progress:'Oldingi so‘rov bajarilmoqda.',rate_limited:'Juda ko‘p so‘rov. Birozdan keyin urinib ko‘ring.',context_too_long:'Suhbat yoki fayl hajmi model chegarasidan oshdi. Yangi suhbat boshlang.',unauthorized:'Sessiya tugagan. Qayta kiring.',profile_incomplete:'Hisobni sozlash talab qilinadi.',cancelled:'Javob to‘xtatildi.',legal:'AI javobi huquqiy axborotdir; muhim qarorlar uchun rasmiy manbani tekshiring.',listError:'Suhbatlarni yuklab bo‘lmadi.'},
@@ -66,6 +67,33 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const servicePage=el('section','stage3-service-page');servicePage.hidden=true;root.append(servicePage);
  const dialog=el('dialog','chat-panel');root.append(dialog);
  let attachmentOpen=false,queueAccess=null,queueFlight=null,queueCheckedAt=0;
+ let liveAllowed=false,liveFlight=null,liveSession=null;
+ const liveLabels={uz:{title:'Jonli ovozli suhbat',notice:'Faqat umumiy huquqiy savollar. Ovoz Google Gemini xizmatiga uzatiladi va bepul xizmatni yaxshilashda foydalanilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Sinov 2 daqiqagacha; yozuv va transkripsiya Yuristim tarixiga saqlanmaydi.',start:'Roziman, boshlash',stop:'Tugatish',mute:'Mikrofon',connecting:'Ulanmoqda…',listening:'Tinglayapman…',speaking:'Javob berilmoqda…',muted:'Mikrofon o‘chiq',stopped:'Suhbat tugadi',expired:'Sinov vaqti tugadi',error:'Ulanish amalga oshmadi',permission:'Mikrofon ruxsati berilmadi'},ru:{title:'Живой голосовой диалог',notice:'Только общие правовые вопросы. Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. До 2 минут; аудио и расшифровка не сохраняются в истории Yuristim.',start:'Согласен, начать',stop:'Завершить',mute:'Микрофон',connecting:'Подключение…',listening:'Слушаю…',speaking:'Отвечаю…',muted:'Микрофон выключен',stopped:'Диалог завершён',expired:'Время теста истекло',error:'Ошибка подключения',permission:'Нет доступа к микрофону'},en:{title:'Live Voice',notice:'General legal questions only. Audio is sent to Google Gemini and may be used to improve the free service. Do not disclose personal or confidential information. Up to 2 minutes; audio and transcripts are not saved in Yuristim history.',start:'Agree and start',stop:'End session',mute:'Microphone',connecting:'Connecting…',listening:'Listening…',speaking:'Speaking…',muted:'Microphone muted',stopped:'Session ended',expired:'Test time ended',error:'Connection failed',permission:'Microphone permission denied'}};
+ function refreshLiveCapability(){
+  if(disposed||liveFlight||mode!=='chat')return;
+  liveFlight=api('live_capability').then(r=>{if(disposed)return;liveAllowed=r.enabled===true;if(attachmentOpen)renderAttachmentOptions()}).catch(()=>{liveAllowed=false;if(attachmentOpen)renderAttachmentOptions()}).finally(()=>{liveFlight=null});
+ }
+ function openLiveVoice(){
+  if(disposed||busy||mode!=='chat'||!liveAllowed||dialog.open)return;
+  if(!supportedLive()){report('unsupported');return}
+  stopAttachment();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();
+  const l=liveLabels[lang]||liveLabels.uz;dialog.replaceChildren();
+  const head=el('div','chat-panel-head'),title=el('h2','',l.title);title.id='chat-panel-title';head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.setAttribute('aria-labelledby',title.id);
+  const notice=el('p','chat-privacy-copy',l.notice),orb=el('div','live-voice-orb');orb.innerHTML=svg('mic');orb.setAttribute('aria-hidden','true');
+  const state=el('p','live-voice-state'),seconds=el('p','live-voice-seconds','02:00');state.setAttribute('role','status');
+  const transcript=el('div','live-voice-transcript');let lines=[];
+  const mute=textBtn(l.mute,()=>{const off=liveSession?.toggleMute();mute.setAttribute('aria-pressed',String(Boolean(off)))},'chat-option');mute.disabled=true;mute.setAttribute('aria-pressed','false');
+  const stop=textBtn(l.stop,()=>{liveSession?.close();dialog.close()},'chat-option');
+  const start=textBtn(l.start,()=>{
+   if(liveSession||disposed||!dialog.open)return;
+   start.disabled=true;
+   liveSession=createLiveSession({api,lang,onState:k=>{state.textContent=l[k]||l.error;orb.dataset.state=k;mute.disabled=!['listening','speaking','muted'].includes(k);if(['stopped','expired','error','permission'].includes(k)){liveSession=null;mute.disabled=true}},onSeconds:n=>{seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>el('p','',row.text)));transcript.scrollTop=transcript.scrollHeight}});
+   liveSession.start();
+  },'chat-option chat-primary');
+  dialog.addEventListener('close',()=>{liveSession?.close();liveSession=null;lines=[];transcript.replaceChildren()},{once:true});
+  dialog.append(head,notice,orb,state,seconds,transcript,start,mute,stop);dialog.showModal();
+ }
+
  let uploadCapability=false,analysisCapability=false,uploadCapabilityFlight=null,uploadTestController=null;
  const uploadLabels={
  uz:{title:'Fayl yuklash sinovi',notice:'Faqat maxfiy bo‘lmagan sinov fayli. 5 MB gacha. Vaqtincha saqlanadi; AI tahliliga yuborilmaydi. Bekor qilinganda serverdagi nusxa muddati tugagach o‘chiriladi.',pick:'Fayl yoki rasm tanlash',upload:'Sinov uchun yuklash',ready:'Yuklandi va tekshirildi. AI tahlili hali ulanmagan.',loading:'Yuklanmoqda…',checking:'Tekshirilmoqda…',cancel:'Bekor qilish',error:'Yuklash amalga oshmadi. Qayta urinib ko‘ring.'},
@@ -116,6 +144,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const image=attachmentAction('image',t('image'),work&&analysisCapability?'':t('soon'),()=>{if(work&&analysisCapability)openUploadTest(true);else explain(t('imageSoon'))});
   const doc=attachmentAction('document',t('document'),work?'':t(ready?'workOnlyShort':'soon'),()=>{if(!work){explain(t(ready?'workOnly':'workFileNote'));return}stopAttachment();textarea.value=t('documentPrompt')+textarea.value;textarea.dispatchEvent(new Event('input'));textarea.focus()});
   options.replaceChildren(file,image,doc);
+  if(mode==='chat'&&liveAllowed)options.append(attachmentAction('mic',liveLabels[lang].title,'',openLiveVoice));
   if(work&&uploadCapability)options.append(attachmentAction('plus',uploadLabels[lang].title,'',()=>openUploadTest(false)));
   if(mode==='chat'&&queueAccess&&(queueAccess.canary||queueAccess.enabled)){
    const canary=queueAccess.canary===true;options.append(attachmentAction('queue',canary?t('queueCanary'):t('queueShort'),'',()=>{stopAttachment();submitQueued(canary)}));
@@ -130,7 +159,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  function toggleAttachment(){
   if(attachmentOpen){stopAttachment(true);return}
   if(busy||disposed||loadingThread||archivedThread||composer.hidden||dialog.open)return;
-  attachmentOpen=true;options.hidden=false;options.setAttribute('aria-label',t('add'));composer.classList.add('attachment-expanded');add.setAttribute('aria-expanded','true');add.innerHTML=svg('close');add.title=t('closeOptions');add.setAttribute('aria-label',add.title);renderAttachmentOptions();refreshQueueAccess();refreshUploadCapability();
+  attachmentOpen=true;options.hidden=false;options.setAttribute('aria-label',t('add'));composer.classList.add('attachment-expanded');add.setAttribute('aria-expanded','true');add.innerHTML=svg('close');add.title=t('closeOptions');add.setAttribute('aria-label',add.title);renderAttachmentOptions();refreshQueueAccess();refreshUploadCapability();refreshLiveCapability();
  }
  function outsideAttachment(e){if(attachmentOpen&&!composer.contains(e.target))stopAttachment()}
  function escapeAttachment(e){if(attachmentOpen&&e.key==='Escape'){e.preventDefault();stopAttachment(true)}}
@@ -219,5 +248,5 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  menu=mountMenu(shell,{lang:()=>lang,api,onNew:fresh,onOpen:openThread,onService:openService,isBusy:()=>busy,isSelected:k=>service===k,onMutation:(row,op)=>{if(row.id===conversation){if(op==='delete')fresh();else if(op==='archive'||op==='restore'){archivedThread=op==='archive';syncControls()}}}});
  const entry=new URLSearchParams(location.search).get('service');if(['lawyer','research','services','campus'].includes(entry)){openService(entry);const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}else if(entry==='work'){setMode('work');const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}
  renderRows();syncControls();if(bootFlight)bootFlight.then(()=>{if(!disposed&&!status)refreshStatus()});
- return ()=>{disposed=true;uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
+ return ()=>{disposed=true;liveSession?.close();uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
 }
