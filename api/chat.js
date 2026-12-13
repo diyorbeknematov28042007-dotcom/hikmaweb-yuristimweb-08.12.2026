@@ -8,6 +8,7 @@ import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
+import {reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -39,7 +40,15 @@ export default async function handler(req,res){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainBotJob(a));
   }
+  if(action==='attachment_cleanup'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   return res.json(await cleanupAttachments(a));
+  }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='attachment_reserve'||action==='attachment_confirm'){
+   await limit(a,user,'attachment_upload',6);
+   return res.json(action==='attachment_reserve'?await reserveUpload(a,user,b):await confirmUpload(a,user,b.attachment_id));
+  }
   if(action==='bot_enqueue'){
    await limit(a,user,'bot_enqueue',12);
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
