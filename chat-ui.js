@@ -4,6 +4,7 @@ import {mountMenu,menuText} from './menu-ui.js';
 import {mountCampus} from './campus-ui.js';
 import {mountProfile,avatarInitials} from './profile-ui.js';
 import {createReadCache} from './workspace-cache.js';
+import {runAttachmentUpload,validateUploadFile} from './attachment-upload.js';
 // Shared Web and Telegram Mini App workspace; provider credentials stay on the server.
 const W={
 uz:{ask:'Huquqiy savolingizni bering',chat:'Muloqot',work:'Ish',placeholder:'Savolingizni yozing…',menu:'Menyu',profile:'Profil',new:'Yangi suhbat',history:'Suhbatlar',empty:'Suhbatlar mavjud emas',credits:'Kredit',loading:'Ma’lumotlar yuklanmoqda…',disabled:'AI hali faollashtirilmagan. Model va API sozlamalari kutilmoqda.',send:'Yuborish',stop:'To‘xtatish',copy:'Nusxalash',copied:'Nusxalandi',listen:'Ovozli o‘qish',regen:'Qayta generatsiya',add:'Qo‘shimcha imkoniyatlar',mic:'Ovozli savol',signout:'Chiqish',theme:'Mavzu',light:'Kunduzgi',dark:'Tungi',system:'Tizim',language:'Til',close:'Yopish',file:'Hujjatlar va fayllar',fileHint:'PDF, DOCX, TXT, MD, CSV, JSON · hajm va kontekst cheklovlari amal qiladi',workOnly:'Fayllar faqat Ish rejimida.',document:'Hujjat yaratish',documentPrompt:'Quyidagi ma’lumotlar asosida rasmiy hujjat loyihasini tuzing: ',export:'Word faylni yuklash',scanUnsupported:'Skanerlangan PDF uchun OCR kerak. Hozircha matnli PDF yuklang.',unsupported:'Bu qurilmada ovozli kiritish mavjud emas.',voiceInfo:'Ovozli kiritish qurilmangiz yoki brauzer xizmati orqali ishlashi mumkin.',fileError:'Fayl formati, hajmi yoki ajratilgan matn chegaradan oshdi.',remove:'Olib tashlash',failed:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',insufficient_credits:'Kredit yetarli emas.',provider_unconfigured:'AI modeli hali faollashtirilmagan.',request_in_progress:'Oldingi so‘rov bajarilmoqda.',rate_limited:'Juda ko‘p so‘rov. Birozdan keyin urinib ko‘ring.',context_too_long:'Suhbat yoki fayl hajmi model chegarasidan oshdi. Yangi suhbat boshlang.',unauthorized:'Sessiya tugagan. Qayta kiring.',profile_incomplete:'Hisobni sozlash talab qilinadi.',cancelled:'Javob to‘xtatildi.',legal:'AI javobi huquqiy axborotdir; muhim qarorlar uchun rasmiy manbani tekshiring.',listError:'Suhbatlarni yuklab bo‘lmadi.'},
@@ -65,6 +66,37 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const servicePage=el('section','stage3-service-page');servicePage.hidden=true;root.append(servicePage);
  const dialog=el('dialog','chat-panel');root.append(dialog);
  let attachmentOpen=false,queueAccess=null,queueFlight=null,queueCheckedAt=0;
+ let uploadCapability=false,uploadCapabilityFlight=null,uploadTestController=null;
+ const uploadLabels={
+ uz:{title:'Fayl yuklash sinovi',notice:'Faqat maxfiy bo‘lmagan sinov fayli. 5 MB gacha. Vaqtincha saqlanadi; AI tahliliga yuborilmaydi. Bekor qilinganda serverdagi nusxa muddati tugagach o‘chiriladi.',pick:'Fayl yoki rasm tanlash',upload:'Sinov uchun yuklash',ready:'Yuklandi va tekshirildi. AI tahlili hali ulanmagan.',loading:'Yuklanmoqda…',checking:'Tekshirilmoqda…',cancel:'Bekor qilish',error:'Yuklash amalga oshmadi. Qayta urinib ko‘ring.'},
+ ru:{title:'Тест загрузки',notice:'Только неконфиденциальный тестовый файл до 5 МБ. Временное хранение, без анализа ИИ. После отмены серверная копия удаляется по истечении срока.',pick:'Выбрать файл или изображение',upload:'Загрузить для теста',ready:'Загружено и проверено. Анализ ИИ ещё не подключён.',loading:'Загрузка…',checking:'Проверка…',cancel:'Отмена',error:'Не удалось загрузить файл. Повторите попытку.'},
+ en:{title:'Attachment upload test',notice:'Use a non-confidential test file only, up to 5 MB. Temporary storage; no AI analysis. After cancellation, any server copy is removed after expiry.',pick:'Choose file or image',upload:'Upload for testing',ready:'Uploaded and checked. AI analysis is not connected yet.',loading:'Uploading…',checking:'Checking…',cancel:'Cancel',error:'Upload failed. Please try again.'}};
+ function refreshUploadCapability(){
+  if(disposed||uploadCapabilityFlight||mode!=='work'||!status?.modes?.some(x=>x.mode==='work'&&x.enabled))return;
+  uploadCapabilityFlight=api('attachment_capability').then(r=>{if(disposed)return;const enabled=r.upload_test===true;if(enabled!==uploadCapability){uploadCapability=enabled;if(attachmentOpen)renderAttachmentOptions()}}).catch(()=>{uploadCapability=false;if(attachmentOpen)renderAttachmentOptions()}).finally(()=>{uploadCapabilityFlight=null});
+ }
+ function openUploadTest(){
+  if(disposed||busy||mode!=='work'||!uploadCapability||dialog.open)return;
+  stopAttachment();const l=uploadLabels[lang]||uploadLabels.uz;
+  dialog.replaceChildren();const head=el('div','chat-panel-head'),title=el('h2','',l.title);title.id='chat-panel-title';head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.setAttribute('aria-labelledby',title.id);
+  const notice=el('p','chat-privacy-copy',l.notice),picker=el('input');picker.type='file';picker.accept='.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp';picker.setAttribute('aria-label',l.pick);picker.className='attachment-test-picker';
+  const preview=el('img','attachment-test-preview');preview.hidden=true;preview.alt='';const progress=el('progress','attachment-test-progress');progress.max=100;progress.value=0;progress.hidden=true;progress.setAttribute('aria-label',l.loading);
+  const msg=el('p','attachment-test-status');msg.setAttribute('role','status');
+  let selected=null,previewUrl=null;
+  const clearPreview=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;preview.removeAttribute('src');preview.hidden=true};
+  const cancel=textBtn(l.cancel,()=>{uploadTestController?.abort();dialog.close()},'chat-option');
+  const upload=textBtn(l.upload,async()=>{
+   if(!selected||uploadTestController||disposed||!dialog.open)return;
+   const controller=new AbortController();uploadTestController=controller;picker.disabled=upload.disabled=true;progress.hidden=false;progress.value=0;msg.textContent=l.loading;
+   try{await runAttachmentUpload({api,accountId,file:selected,signal:controller.signal,onProgress:p=>{if(!disposed&&dialog.open&&!controller.signal.aborted){progress.value=p;msg.textContent=p===100?l.checking:l.loading+' '+p+'%'}}});if(!disposed&&dialog.open&&!controller.signal.aborted){msg.textContent=l.ready;selected=null;picker.value=''}}
+   catch{if(!disposed&&dialog.open&&!controller.signal.aborted)msg.textContent=l.error}
+   finally{if(uploadTestController===controller)uploadTestController=null;if(!disposed&&dialog.open){picker.disabled=false;upload.disabled=!selected}}
+  },'chat-option chat-primary');upload.disabled=true;
+  picker.onchange=()=>{clearPreview();selected=null;msg.textContent='';progress.hidden=true;try{const file=picker.files?.[0];if(file){const meta=validateUploadFile(file);selected=file;if(meta.type.startsWith('image/')){previewUrl=URL.createObjectURL(file);preview.src=previewUrl;preview.hidden=false}}}catch{picker.value='';msg.textContent=t('fileError')}upload.disabled=!selected};
+  dialog.addEventListener('close',()=>{uploadTestController?.abort();clearPreview();selected=null;picker.value=''}, {once:true});
+  dialog.append(head,notice,picker,preview,progress,msg,upload,cancel);dialog.showModal();
+ }
+
  add.setAttribute('aria-controls',options.id);add.setAttribute('aria-expanded','false');
  function stopAttachment(restoreFocus=false){
   attachmentOpen=false;options.hidden=true;composer.classList.remove('attachment-expanded');add.setAttribute('aria-expanded','false');add.innerHTML=svg('plus');add.title=t('add');add.setAttribute('aria-label',add.title);
@@ -82,6 +114,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const image=attachmentAction('image',t('image'),t('soon'),()=>explain(t('imageSoon')));
   const doc=attachmentAction('document',t('document'),work?'':t(ready?'workOnlyShort':'soon'),()=>{if(!work){explain(t(ready?'workOnly':'workFileNote'));return}stopAttachment();textarea.value=t('documentPrompt')+textarea.value;textarea.dispatchEvent(new Event('input'));textarea.focus()});
   options.replaceChildren(file,image,doc);
+  if(work&&uploadCapability)options.append(attachmentAction('plus',uploadLabels[lang].title,'',openUploadTest));
   if(mode==='chat'&&queueAccess&&(queueAccess.canary||queueAccess.enabled)){
    const canary=queueAccess.canary===true;options.append(attachmentAction('queue',canary?t('queueCanary'):t('queueShort'),'',()=>{stopAttachment();submitQueued(canary)}));
   }
@@ -95,7 +128,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  function toggleAttachment(){
   if(attachmentOpen){stopAttachment(true);return}
   if(busy||disposed||loadingThread||archivedThread||composer.hidden||dialog.open)return;
-  attachmentOpen=true;options.hidden=false;options.setAttribute('aria-label',t('add'));composer.classList.add('attachment-expanded');add.setAttribute('aria-expanded','true');add.innerHTML=svg('close');add.title=t('closeOptions');add.setAttribute('aria-label',add.title);renderAttachmentOptions();refreshQueueAccess();
+  attachmentOpen=true;options.hidden=false;options.setAttribute('aria-label',t('add'));composer.classList.add('attachment-expanded');add.setAttribute('aria-expanded','true');add.innerHTML=svg('close');add.title=t('closeOptions');add.setAttribute('aria-label',add.title);renderAttachmentOptions();refreshQueueAccess();refreshUploadCapability();
  }
  function outsideAttachment(e){if(attachmentOpen&&!composer.contains(e.target))stopAttachment()}
  function escapeAttachment(e){if(attachmentOpen&&e.key==='Escape'){e.preventDefault();stopAttachment(true)}}
@@ -184,5 +217,5 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  menu=mountMenu(shell,{lang:()=>lang,api,onNew:fresh,onOpen:openThread,onService:openService,isBusy:()=>busy,isSelected:k=>service===k,onMutation:(row,op)=>{if(row.id===conversation){if(op==='delete')fresh();else if(op==='archive'||op==='restore'){archivedThread=op==='archive';syncControls()}}}});
  const entry=new URLSearchParams(location.search).get('service');if(['lawyer','research','services','campus'].includes(entry)){openService(entry);const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}else if(entry==='work'){setMode('work');const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}
  renderRows();syncControls();if(bootFlight)bootFlight.then(()=>{if(!disposed&&!status)refreshStatus()});
- return ()=>{disposed=true;stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
+ return ()=>{disposed=true;uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
 }
