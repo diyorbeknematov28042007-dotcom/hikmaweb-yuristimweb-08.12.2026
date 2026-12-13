@@ -153,6 +153,10 @@ PR #5: Web/Mini App roziligi birinchi savolda, account va browser sessiyasiga bo
 
 Streaming: server SSE, frontend delta, yakunda persisted javob. Pending holatda uchta zumrad typing nuqtasi, stream vaqtida kursor, yakunda oddiy formatlangan matn va nusxalash/ovoz/Word/qayta generatsiya. Reduced-motion qo‘llab-quvvatlanadi.
 
+### Fayl, rasm va Live Voice — yangi implementatsiya
+
+Birinchi bosqich: `server/attachments.js` xavfsiz private Storage uchun validatsiya va xizmat helperlari; `server/multimodal-input.js` tasdiqlangan model uchun rasm payload builder. Testlar mavjud, production imkoniyati hali yoqilmagan. Bepul Gemini preview ga fayl/rasm uzatilmaydi. 5 MiB pilot limiti, signed upload va cleanup gate, AI kredit rezervi, manifest, UI va Live Voice keyingi implementatsiya: [attachments-voice.md](docs/attachments-voice.md). Local Store yaratilmaydi.
+
 ### Ish
 OpenAI Responses adapteri, maxsus rejim, fayl va multi-step ledger kodda mavjud. Production Work va pipeline flaglari FALSE; hozir scheduler/public create UI ulanmagan. Ishni test uchun shunchaki yoqmang. Maxfiy huquqiy ma'lumotlar bepul Gemini orqali ishlanmaydi.
 
