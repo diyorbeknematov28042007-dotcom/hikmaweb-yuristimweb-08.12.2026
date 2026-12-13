@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveEnabled,liveKey,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
+import {liveEnabled,liveKey,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT,liveNoticeStatus,writeLiveNotice} from '../server/live-voice.js';
 import {liveSocketUrl,pcmBase64,decodePCM,liveSetup,voiceLevel} from '../live-voice.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -69,4 +69,36 @@ test('live voice uses composer shortcut, shared logo, dedicated dialog and capti
  assert.ok(!ui.includes("attachmentAction('mic',liveLabels[lang].title"));
  assert.ok(css.includes('.chat-panel.live-owl-dialog'));
  assert.ok(css.includes('prefers-reduced-motion:reduce'));
+});
+
+test('voice notice is versioned, per-account, revocable and fails closed on database errors',async()=>{
+ const rows=new Map(),user='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ const a={from:table=>{assert.equal(table,'live_voice_notice_ack');return {
+ select:fields=>{assert.equal(fields,'notice_version');return {eq:(col,id)=>{assert.equal(col,'user_id');return {maybeSingle:async()=>({data:rows.get(id)||null})}}}},
+ upsert:async(row,options)=>{assert.equal(options.onConflict,'user_id');rows.set(row.user_id,row);return {error:null}},
+ delete:()=>({eq:async(col,id)=>{assert.equal(col,'user_id');rows.delete(id);return {error:null}}})
+ }}};
+ assert.equal(await liveNoticeStatus(a,user),false);
+ assert.equal(await writeLiveNotice(a,user,true),true);
+ assert.equal(await liveNoticeStatus(a,other),false);
+ assert.equal(await liveNoticeStatus(a,user),true);
+ assert.equal(await writeLiveNotice(a,user,false),false);
+ rows.set(user,{notice_version:'old'});assert.equal(await liveNoticeStatus(a,user),false);
+ const bad={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({error:{message:'database error'}})})})})};
+ await assert.rejects(liveNoticeStatus(bad,user),{code:'database_error'});
+});
+test('minimal voice UI preserves disclosure, direct gesture, caption controls and server-side consent gate',()=>{
+ const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../chat.css',import.meta.url),'utf8');
+ const api=readFileSync(new URL('../api/chat.js',import.meta.url),'utf8');
+ assert.ok(ui.includes("else if(instant||navigator.userActivation?.isActive)begin(false)"));
+ assert.ok(ui.includes("rawApi('live_notice_ack',{version:liveNoticeVersion,confirm:true})"));
+ assert.ok(ui.includes("rawApi('live_notice_revoke'"));
+ assert.ok(ui.includes("seconds.hidden=true"));
+ assert.ok(ui.includes("bar.append(mute,cc,stop)"));
+ assert.ok(ui.includes("details.href='/ommaviyofferta'"));
+ assert.ok(!ui.includes("head.append(back,title,el('span','live-owl-header-space'))"));
+ assert.ok(css.includes('172px'));
+ assert.ok(css.includes('overflow:hidden;overscroll-behavior:none'));
+ assert.ok(api.includes("if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403)"));
 });

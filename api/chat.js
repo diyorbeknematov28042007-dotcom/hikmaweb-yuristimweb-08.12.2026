@@ -10,7 +10,7 @@ import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
-import {authorizeLive,issueLiveToken} from '../server/live-voice.js';
+import {authorizeLive,issueLiveToken,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -66,10 +66,18 @@ export default async function handler(req,res){
   }
   if(action==='live_capability'){
    await limit(a,user,'live_capability',12);
-   try{await authorizeLive(a,user);return res.json({enabled:true})}catch{return res.json({enabled:false})}
+   try{await authorizeLive(a,user);const acknowledged=await liveNoticeStatus(a,user);return res.json({enabled:true,acknowledged,version:LIVE_CONSENT})}catch{return res.json({enabled:false})}
+  }
+  if(action==='live_notice_ack'||action==='live_notice_revoke'){
+   await limit(a,user,action,10);
+   if(b.confirm!==true||b.version!==LIVE_CONSENT)throw new GatewayError('invalid_request',400);
+   if(action==='live_notice_ack')await authorizeLive(a,user);
+   const acknowledged=await writeLiveNotice(a,user,action==='live_notice_ack');
+   return res.json({acknowledged,version:LIVE_CONSENT});
   }
   if(action==='live_token'){
    await limit(a,user,'live_token',3);
+   if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403);
    return res.json(await issueLiveToken(a,user,b));
   }
   if(action==='attachment_capability'){
