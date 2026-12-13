@@ -390,24 +390,23 @@ textarea.campus-input{resize:vertical;min-height:110px}
 .chat-work-pending h1{font-size:clamp(20px,5.5vw,28px);font-weight:700}
 .chat-work-pending p{max-width:34ch;line-height:1.55}
 .chat-work-back{margin-top:6px}
-/* Only attachment options are anchored. Profile and privacy retain their original dialogs. */
-.chat-panel.attachment-dialog{position:fixed;inset:auto auto var(--attachment-bottom,100px) var(--attachment-left,12px);width:var(--attachment-width,calc(100% - 24px));max-width:none;max-height:var(--attachment-height,55dvh);min-height:0;margin:0;padding:12px;border-radius:20px;overflow:auto;overscroll-behavior:contain;box-shadow:0 8px 28px #0002;outline:none}
-.attachment-dialog::backdrop{background:#10111422}
-.attachment-dialog[open]{animation:attachment-enter .18s ease-out both}
-@keyframes attachment-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
-.attachment-dialog .chat-panel-head{gap:10px;margin:0 0 6px}
-.attachment-dialog .chat-panel-head h2{font-size:15px;font-weight:650;line-height:1.35;outline:none}
-.attachment-dialog .chat-panel-head .chat-icon{width:44px;height:44px;flex:0 0 44px;border-radius:50%}
-.attachment-action{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;border:0;border-radius:12px;background:var(--soft);color:var(--fg);padding:10px 12px;text-align:left;font:inherit;margin:5px 0}
-.attachment-action>svg{color:var(--brand);flex:none}
-.attachment-action-copy{display:flex;min-width:0;flex-direction:column;gap:2px;overflow-wrap:anywhere}
-.attachment-action-copy strong{font-size:14px;font-weight:600;line-height:1.35}
-.attachment-action-copy small{font-size:11px;color:var(--muted);line-height:1.4}
-.attachment-dialog p.attachment-format-note{font-size:11px;line-height:1.4;margin:9px 3px 4px}
-.attachment-queue:empty{display:none}
-.attachment-queue .chat-option{font-size:13px;min-height:44px;margin:4px 0 0}
-.attachment-queue-check{display:flex;align-items:center;gap:8px;min-height:44px;margin:4px 0 0!important;padding:6px 10px;font-size:12px!important}
-.attachment-queue-check::after{content:'•••';color:var(--brand);letter-spacing:2px;animation:worker-ant-bob 1.2s ease-in-out infinite}
+/* Design 01.2 — inline composer disclosure, no modal or backdrop. */
+.chat-composer.attachment-expanded{background:var(--input);background:color-mix(in srgb,var(--input) 78%,transparent);border-color:var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 5px 20px #00865f08}
+.inline-attachment-options{padding:5px 7px 6px;margin:0 2px 3px;border-bottom:1px solid var(--line);max-height:min(240px,32dvh);overflow:auto;overscroll-behavior:contain;animation:inline-attachment-enter .16s ease-out both}
+.inline-attachment-options[hidden]{display:none!important}
+@keyframes inline-attachment-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.inline-attachment-action{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--fg);padding:7px 8px;text-align:left;font:inherit}
+.inline-attachment-action:active{background:var(--soft)}
+@media(hover:hover){.inline-attachment-action:hover{background:var(--soft)}}
+.inline-attachment-action svg{width:20px;height:20px;flex:none;color:var(--brand)}
+.inline-attachment-label{min-width:0;flex:1;font-size:14px;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
+.inline-attachment-tail{color:var(--muted);font-size:11px;line-height:1.3;text-align:right;max-width:38%;overflow-wrap:anywhere}
+.inline-attachment-notice{font-size:12px;color:var(--muted);line-height:1.4;margin:4px 8px 6px}
+.inline-attachment-notice[hidden]{display:none!important}
 .chat-controls .chat-icon[aria-expanded=true]{background:var(--soft);color:var(--brand)}
+.chat-controls .chat-icon[aria-expanded=true] svg{animation:attachment-icon-enter .18s ease-out both}
+@keyframes attachment-icon-enter{from{transform:rotate(-35deg);opacity:.5}to{transform:rotate(0);opacity:1}}
+@media(max-height:430px){.inline-attachment-options{max-height:24dvh;padding-block:2px}}
+@media(prefers-reduced-motion:reduce){.inline-attachment-options,.chat-controls .chat-icon[aria-expanded=true] svg{animation:none}}
 @media(max-height:430px){.chat-work-pending{gap:6px;padding-block:6px}.chat-work-pending .chat-work-art{width:98px}.chat-work-pending h1{font-size:17px}}
-@media(prefers-reduced-motion:reduce){.work-ant-body,.ant-case,.ant-leg-one,.ant-leg-two,.attachment-dialog[open],.attachment-queue-check::after{animation:none}}
+@media(prefers-reduced-motion:reduce){.work-ant-body,.ant-case,.ant-leg-one,.ant-leg-two{animation:none}}
