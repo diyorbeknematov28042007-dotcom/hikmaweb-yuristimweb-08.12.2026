@@ -67,3 +67,22 @@ test('without settings database, ordinary question fails closed and explicit ask
  const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;delete f.env.BOT_PREFS;
  try{await worker.fetch(f.make('Salom'),f.env);assert.equal(f.calls.some(c=>c.d.action==='bot_enqueue'),false);await worker.fetch(f.make('/ask Salom'),f.env);assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,1)}finally{globalThis.fetch=original}
 });
+
+test('accepted question wakes consumer immediately without waiting for cron; queue contains no user text',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetcher;const wakes=[];
+ f.env.BOT_WAKEUP={send:async body=>{wakes.push(body)}};
+ try{
+  await worker.fetch(f.make('/ask General rules?'),f.env);
+  assert.deepEqual(wakes,[{type:'bot_drain_v1'}]);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,1);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_drain').length,0);
+  assert.ok(f.calls.some(c=>c.path.endsWith('/sendChatAction')));
+  assert.equal(f.calls.filter(c=>c.path.endsWith('/sendMessage')).length,0);
+  let ack=0,retry=0;
+  await worker.queue({queue:'yuristim-bot-wakeup',messages:[{body:wakes[0],ack:()=>ack++,retry:()=>retry++}]},f.env);
+  assert.equal(ack,1);assert.equal(retry,0);assert.equal(f.calls.filter(c=>c.d.action==='bot_drain').length,1);
+  f.env.BOT_WAKEUP={send:async()=>{throw Error('unavailable')}};
+  await worker.fetch(f.make('/ask Next?'),f.env);
+  assert.ok(f.calls.some(c=>c.path.endsWith('/sendMessage')));
+ }finally{globalThis.fetch=original}
+});
