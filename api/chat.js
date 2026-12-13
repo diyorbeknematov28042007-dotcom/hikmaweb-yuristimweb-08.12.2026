@@ -8,7 +8,7 @@ import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
-import {reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
+import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -45,6 +45,11 @@ export default async function handler(req,res){
    return res.json(await cleanupAttachments(a));
   }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='attachment_capability'){
+   await limit(a,user,'attachment_capability',12);
+   try{const limits=await authorizeAttachmentPilot(a,user);return res.json({upload_test:true,limits})}
+   catch{return res.json({upload_test:false})}
+  }
   if(action==='attachment_reserve'||action==='attachment_confirm'){
    await limit(a,user,'attachment_upload',6);
    return res.json(action==='attachment_reserve'?await reserveUpload(a,user,b):await confirmUpload(a,user,b.attachment_id));
