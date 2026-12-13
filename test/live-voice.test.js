@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {liveEnabled,liveKey,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
-import {liveSocketUrl,pcmBase64,decodePCM,liveSetup} from '../live-voice.js';
+import {liveSocketUrl,pcmBase64,decodePCM,liveSetup,voiceLevel} from '../live-voice.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
@@ -51,4 +51,22 @@ test('existing chat Gemini key works for Live token issuance without a second ke
  assert.equal(liveEnabled({...shared,GEMINI_API_KEY:undefined}),false);
  const g=await issueLiveToken({rpc:async()=>({data:true})},'u',{lang:'uz',consent:LIVE_CONSENT},{env:shared,clock,authorize:async()=>true,fetcher:async(url,opts)=>{assert.equal(opts.headers['x-goog-api-key'],'mock-shared-key');return Response.json({name:'auth_tokens/testtoken123456'})}});
  assert.ok(!JSON.stringify(g).includes('mock-shared-key'));
+});
+
+test('local voice animation level stays bounded and silent audio is zero',()=>{
+ assert.equal(voiceLevel(new Float32Array(32)),0);
+ assert.equal(voiceLevel(new Float32Array(32).fill(1)),1);
+ assert.ok(Math.abs(voiceLevel(new Float32Array(32).fill(.1))-.3)<.000001);
+ assert.equal(voiceLevel([NaN]),0);
+});
+test('live voice uses composer shortcut, shared logo, dedicated dialog and caption toggle',()=>{
+ const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../chat.css',import.meta.url),'utf8');
+ assert.ok(ui.includes("()=>mode==='chat'?openLiveVoice():voice()"));
+ assert.ok(ui.includes("image.src='/logo.svg'"));
+ assert.ok(ui.includes("transcript.hidden=!captionOn"));
+ assert.ok(ui.includes("if(liveDialog.open)liveDialog.close()"));
+ assert.ok(!ui.includes("attachmentAction('mic',liveLabels[lang].title"));
+ assert.ok(css.includes('.chat-panel.live-owl-dialog'));
+ assert.ok(css.includes('prefers-reduced-motion:reduce'));
 });
