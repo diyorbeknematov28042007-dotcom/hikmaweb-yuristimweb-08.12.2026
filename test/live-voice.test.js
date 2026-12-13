@@ -14,7 +14,7 @@ test('token issuance requires consent, global and account limits, never returns 
  const fetcher=async(url,opts)=>{assert.match(url,/\/v1beta\/auth_tokens$/);assert.equal(opts.headers['x-goog-api-key'],'test-key');assert.equal(JSON.parse(opts.body).uses,1);return Response.json({name:'auth_tokens/testtoken123456'})};
  await assert.rejects(issueLiveToken(a,'u',{lang:'uz'},{env,clock,authorize,fetcher}),{code:'live_consent_required'});assert.equal(calls.length,0);
  const g=await issueLiveToken(a,'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher});
- assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:user:u');assert.equal(calls[1].p_bucket,'live-voice:global');assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
+ assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:user:u');assert.equal(calls[0].p_limit,3);assert.equal(calls[0].p_seconds,180);assert.equal(calls[1].p_bucket,'live-voice:global');assert.equal(calls[1].p_limit,6);assert.equal(calls[1].p_seconds,600);assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
  assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);assert.deepEqual(liveSetup(g).setup.generationConfig,{responseModalities:['AUDIO']});assert.deepEqual(liveSetup(g).setup,liveTokenRequest('uz',now).bidiGenerateContentSetup);assert.equal(Object.hasOwn(liveSetup(g).setup,'responseModalities'),false);
  await assert.rejects(issueLiveToken({rpc:async()=>({data:false})},'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher:()=>{throw Error('unexpected fetch')}}),{code:'rate_limited'});
 });
@@ -101,4 +101,8 @@ test('minimal voice UI preserves disclosure, direct gesture, caption controls an
  assert.ok(css.includes('172px'));
  assert.ok(css.includes('overflow:hidden;overscroll-behavior:none'));
  assert.ok(api.includes("if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403)"));
+});
+
+test('Google 429 is distinct from the local connection limit',async()=>{
+ await assert.rejects(issueLiveToken({rpc:async()=>({data:true})},'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize:async()=>true,fetcher:async()=>new Response('{}',{status:429})}),{code:'live_provider_limit'});
 });
