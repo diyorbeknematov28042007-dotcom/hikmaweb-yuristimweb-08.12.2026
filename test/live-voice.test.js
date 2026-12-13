@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveEnabled,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
+import {liveEnabled,liveKey,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
 import {liveSocketUrl,pcmBase64,decodePCM,liveSetup} from '../live-voice.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
-test('live pilot disabled by default, requires separate verified free project and fixed model',()=>{
+test('live pilot disabled by default, requires verified free project and fixed model',()=>{
  assert.equal(liveEnabled({}),false);assert.equal(liveEnabled(env),true);assert.equal(liveEnabled({...env,GEMINI_LIVE_MODEL:'other'}),false);assert.equal(liveEnabled({...env,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
  const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.liveConnectConstraints.model,'models/'+LIVE_MODEL);assert.deepEqual(req.liveConnectConstraints.config.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
 });
@@ -41,4 +41,14 @@ test('ordinary onboarded accounts qualify without an administrator role; incompl
  await assert.rejects(authorizeLive(db({id:user,onboarding_completed:false}),user,{env}),{code:'unauthorized'});
  await assert.rejects(authorizeLive(db(null),user,{env}),{code:'unauthorized'});
  await assert.rejects(authorizeLive(db({id:user,onboarding_completed:true}),user,{env:{}}),{code:'live_unavailable'});
+});
+
+test('existing chat Gemini key works for Live token issuance without a second key',async()=>{
+ const shared={...env,GEMINI_LIVE_API_KEY:undefined,GEMINI_API_KEY:'mock-shared-key'};
+ assert.equal(liveKey(shared),'mock-shared-key');assert.equal(liveEnabled(shared),true);
+ assert.equal(liveKey({...shared,GEMINI_LIVE_API_KEY:'mock-dedicated-key'}),'mock-dedicated-key');
+ assert.equal(liveEnabled({...shared,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
+ assert.equal(liveEnabled({...shared,GEMINI_API_KEY:undefined}),false);
+ const g=await issueLiveToken({rpc:async()=>({data:true})},'u',{lang:'uz',consent:LIVE_CONSENT},{env:shared,clock,authorize:async()=>true,fetcher:async(url,opts)=>{assert.equal(opts.headers['x-goog-api-key'],'mock-shared-key');return Response.json({name:'auth_tokens/testtoken123456'})}});
+ assert.ok(!JSON.stringify(g).includes('mock-shared-key'));
 });
