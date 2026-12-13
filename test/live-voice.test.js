@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
 test('live pilot disabled by default, requires verified free project and fixed model',()=>{
  assert.equal(liveEnabled({}),false);assert.equal(liveEnabled(env),true);assert.equal(liveEnabled({...env,GEMINI_LIVE_MODEL:'other'}),false);assert.equal(liveEnabled({...env,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
- const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.liveConnectConstraints.model,'models/'+LIVE_MODEL);assert.deepEqual(req.liveConnectConstraints.config.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
+ const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.bidiGenerateContentSetup.model,'models/'+LIVE_MODEL);assert.deepEqual(req.bidiGenerateContentSetup.generationConfig.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
 });
 test('token issuance requires consent, global and account limits, never returns permanent key',async()=>{
  const calls=[];const a={rpc:async(name,args)=>{calls.push(args);return {data:true}}};const authorize=async()=>true;
@@ -15,7 +15,7 @@ test('token issuance requires consent, global and account limits, never returns 
  await assert.rejects(issueLiveToken(a,'u',{lang:'uz'},{env,clock,authorize,fetcher}),{code:'live_consent_required'});assert.equal(calls.length,0);
  const g=await issueLiveToken(a,'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher});
  assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:user:u');assert.equal(calls[1].p_bucket,'live-voice:global');assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
- assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);
+ assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);assert.deepEqual(liveSetup(g).setup.generationConfig,{responseModalities:['AUDIO']});assert.deepEqual(liveSetup(g).setup,liveTokenRequest('uz',now).bidiGenerateContentSetup);assert.equal(Object.hasOwn(liveSetup(g).setup,'responseModalities'),false);
  await assert.rejects(issueLiveToken({rpc:async()=>({data:false})},'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher:()=>{throw Error('unexpected fetch')}}),{code:'rate_limited'});
 });
 test('reject permanent or expired browser token; PCM roundtrip uses signed little endian',()=>{
