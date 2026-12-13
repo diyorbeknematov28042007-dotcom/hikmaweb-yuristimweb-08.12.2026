@@ -28,7 +28,7 @@ function icon(name){if(name==='telegram')return '<svg viewBox="0 0 24 24" width=
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setError(key,suffix=''){errorState=key?{key,suffix}:null;notice.textContent=key?t(key)+(suffix?' ('+suffix+')':''):''}
 function redrawHeader(){document.documentElement.lang=lang;languageBox.innerHTML=icon('globe')+languages.map(l=>'<button type="button" data-lang="'+l+'" aria-pressed="'+(l===lang)+'" '+(busy||current?.kind==='loading'?'disabled':'')+'>'+l.toUpperCase()+'</button>').join('');languageBox.setAttribute('aria-label',t('language'));back.innerHTML=icon('back');back.setAttribute('aria-label',t('back'));back.hidden=!backAction;back.disabled=busy;}
-function setBusy(v){busy=v;if(current?.kind==='chat')return;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
+function setBusy(v){busy=v;screen.classList.toggle('auth-busy',v&&current?.kind!=='chat');if(current?.kind==='chat')return;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;setError(null);setBusy(true);try{await fn()}catch(err){if(current?.kind==='loading'&&current.retry){const recovery=current.retry;recovery()}setError(err?.key||'failed',err?.suffix||'')}finally{setBusy(false)}}}
 function fail(key,suffix){const e=new Error(key);e.key=key;e.suffix=suffix;return e}
 function button(id,key,type='primary',symbol=''){return '<button type="'+(id==='submit'?'submit':'button')+'" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
@@ -37,8 +37,8 @@ function field(id,key,type='text',hint=''){return '<div class="field"><label for
 function render(kind,html,handlers={},previous=null,retry=null){
  if(guideDialog){guideDialog.close();guideDialog.remove();guideDialog=null;}
  if(disposeChat){disposeChat();disposeChat=null;}
- clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'||kind==='success'?'center':'');
- screen.innerHTML=html;redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
+ clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'?'center winter-loading':kind==='success'?'center':'');
+ screen.innerHTML=html;screen.classList.toggle('auth-busy',busy);redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
  screen.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('submit')?.click()});
  screen.scrollTop=0;
@@ -94,7 +94,17 @@ function guide(link){
  d.querySelector('#understood').onclick=()=>{close();action(()=>beginTelegram(link))()};
  document.body.append(d);guideDialog=d;d.showModal();d.querySelector('h2').focus({preventScroll:true});
 }
-function loading(wait,retry){render('loading','<div class="spinner" role="status" aria-label="'+escape(t('loading'))+'"></div>'+heading(wait?'waiting':'loading',wait?'waitSub':'loadSub'),{},null,retry)}
+function winterArt(wait){
+ const snow='<g stroke="#71BBA3" stroke-width="1.5" stroke-linecap="round" opacity=".8"><path d="M18 36h14m-7-7v14m-5-12 10 10m0-10L20 41M145 22h12m-6-6v12m-4-10 8 8m0-8-8 8M146 101h12m-6-6v12"/></g>';
+ const face='<g fill="#16392E"><circle cx="80" cy="55" r="2.6"/><circle cx="96" cy="55" r="2.6"/></g><path d="M80 68q8 6 16 0" fill="none" stroke="#54766A" stroke-width="2" stroke-linecap="round"/>';
+ const snowman='<ellipse cx="88" cy="152" rx="51" ry="7" fill="#00865F" opacity=".13"/><g class="winter-character"><path d="M59 102 31 76m0 0-11-2m11 2-3-13m89 39 28-26m0 0 11-2m-11 2 3-13" stroke="#876C54" fill="none" stroke-width="3" stroke-linecap="round"/><circle cx="88" cy="113" r="37" fill="#FFFFFF" stroke="#B3DBCE" stroke-width="1.5"/><circle cx="88" cy="59" r="29" fill="#FFFFFF" stroke="#B3DBCE" stroke-width="1.5"/><path d="M59 39q0-34 29-34t29 34" fill="#00865F"/><rect x="55" y="34" width="66" height="11" rx="5" fill="#005C40"/><circle cx="88" cy="8" r="7" fill="#DDF5E9"/>'+face+'<path d="m88 60 15 4-15 3Z" fill="#E9A04B"/><path d="M62 83q26 14 52 0" stroke="#00865F" stroke-width="12" fill="none" stroke-linecap="round"/><path class="winter-scarf" d="m105 90 6 34" stroke="#005C40" stroke-width="11" stroke-linecap="round"/><g fill="#005C40"><circle cx="88" cy="110" r="3"/><circle cx="88" cy="123" r="3"/><circle cx="88" cy="136" r="3"/></g></g>';
+ const person='<ellipse cx="88" cy="152" rx="48" ry="7" fill="#00865F" opacity=".13"/><g class="winter-character"><path d="M41 150v-39q0-24 30-29h34q30 5 30 29v39Z" fill="#00865F"/><circle cx="88" cy="55" r="31" fill="#F1CEAE"/><path d="M55 45Q54 9 88 9t33 36" fill="#005C40"/><rect x="53" y="34" width="70" height="13" rx="6" fill="#00865F"/><circle cx="88" cy="9" r="9" fill="#DDF5E9"/>'+face+'<path d="M63 86q25 8 50 0" fill="none" stroke="#DDF5E9" stroke-width="13" stroke-linecap="round"/><path class="winter-scarf" d="m105 92 5 37" stroke="#DDF5E9" stroke-width="12" stroke-linecap="round"/><path d="M88 101v48" stroke="#005C40" stroke-width="2"/><g class="winter-mittens" fill="#B8E6D3"><rect x="49" y="115" width="32" height="20" rx="10" transform="rotate(13 65 125)"/><rect x="95" y="115" width="32" height="20" rx="10" transform="rotate(-13 111 125)"/></g></g>';
+ return '<svg class="winter-art" viewBox="0 0 176 166" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'+snow+(wait?snowman:person)+'</svg>';
+}
+function loading(wait,retry){
+ const copy={uz:wait?'Bugun qorbola yasadingizmi?':'Qalinroq kiyinishni unutmang!',ru:wait?'Сегодня лепили снеговика?':'Не забывайте одеваться теплее!',en:wait?'Built a snowman today?':'Remember to dress warmly!'}[lang];
+ render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="winter-loading-art">'+winterArt(wait)+'<p class="winter-caption">'+escape(copy)+'</p></div><div class="winter-dots" role="status" aria-label="'+escape(t('loading'))+'"><i></i><i></i><i></i></div>',{},null,retry);
+}
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
  if(mini){if(link){await api('link_mini',{initData:tg.initData})}else{save((await api('telegram_login',{initData:tg.initData})).session)}await loadProfile(recovery);return}
