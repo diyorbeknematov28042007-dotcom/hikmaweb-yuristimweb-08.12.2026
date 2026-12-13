@@ -38,6 +38,13 @@ export default {async scheduled(event,env,ctx){
  if(env.ATTACHMENTS_CLEANUP_ENABLED==='true')operations.push(backend(env,'/api/chat',{action:'attachment_cleanup'}).then(q=>{if(!q.ok||q.data?.state!=='processed'||q.data?.failed>0)throw Error('attachment cleanup failed');return q}));
  const results=await Promise.allSettled(operations);
  if(results.some(q=>q.status==='rejected'||!q.value.ok))throw Error('scheduled backend operation failed');
+},async queue(batch,env){
+ // Only an internal wake-up signal; questions and identity remain in the existing database.
+ if(batch.queue!=='yuristim-bot-wakeup')throw Error('Unexpected queue');
+ for(const message of batch.messages){
+  if(message.body?.type!=='bot_drain_v1'){message.ack();continue}
+  try{const q=await backend(env,'/api/chat',{action:'bot_drain'});if(!q.ok)throw Error('Drain unavailable');message.ack()}catch{message.retry({delaySeconds:5})}
+ }
 },async fetch(request,env){
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
@@ -108,7 +115,13 @@ export default {async scheduled(event,env,ctx){
  if(canary&&queued.data.state==='disabled'){await reply(u.canaryOff);return new Response('OK')}
  if(queued.data.state!=='disabled'){
   accepted=queued.data.state==='queued';
-  if(accepted)await telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
+  if(accepted){
+   // The DB job is committed before sending the wake-up. Cron remains a fallback.
+   const wake=env.BOT_WAKEUP?env.BOT_WAKEUP.send({type:'bot_drain_v1'}).then(()=>true).catch(()=>false):Promise.resolve(false);
+   const typing=telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
+   const [fast]=await Promise.all([wake,typing]);
+   if(fast)return new Response('OK');
+  }
   await reply(accepted?u.busyWait:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:queued.data.state==='private'?u.notice:t.error);
   return new Response('OK');
  }
