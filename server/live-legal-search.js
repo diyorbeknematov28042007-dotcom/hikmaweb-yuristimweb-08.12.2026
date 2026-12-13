@@ -1,4 +1,4 @@
-import {resolveArticle,extractArticle} from './live-article.js';
+import {resolveArticle} from './live-article.js';
 
 // Public search vocabulary and document addresses, NOT legislation text or a local corpus.
 // Never forward a user's raw case description, uploaded documents, or arbitrary search terms.
@@ -44,12 +44,12 @@ export function publicSearchPlan(question){
  const q=question.split(/\[FILE:/i,1)[0];
  const nums=[...q.matchAll(/(?<![\d-])(\d{1,4})\s*[- ]?\s*modda\w*|\bстать[яиюе]\s+(\d{1,4})\b|\barticle\s+(\d{1,4})\b/giu)];
  const article=nums.length===1?(nums[0][1]||nums[0][2]||nums[0][3]):null;
- const historical=/\b(?:19|20)\d{2}\b|oldingi tahrir|avvalgi tahrir/iu.test(q);
+ const historical=/\b(?:19|20)\d{2}\b|oldingi tahrir|avvalgi tahrir/iu.test(q);const compound=/\d{1,4}\s*[-^]\s*\d{1,3}\s*[- ]?\s*modda/iu.test(q);
  const fixed=resolveArticle(q);
  const direct=[...new Set((q.match(/https:\/\/(?:www\.)?lex\.uz\/(?:[a-z]{2}\/)?(?:docs|acts)\/-?\d{3,12}(?![\w/?#-])/gi)||[]).map(x=>lexUrl(x)).filter(Boolean))].slice(0,2);
  const titles=[...new Set(topics.filter(([re])=>re.test(q)).map(([,title])=>title))].slice(0,2);
  if(fixed)direct.unshift('https://lex.uz/uz/docs/-'+fixed.id);
- return {direct:[...new Set(direct)].slice(0,2),titles:fixed?[fixed.title]:titles,article:historical?null:article,explicit:nums.length>0,historical,fixed};
+ return {direct:[...new Set(direct)].slice(0,2),titles:fixed?[fixed.title]:titles,article:historical||compound?null:article,explicit:nums.length>0||compound,historical,fixed};
 }
 async function readHtml(url,fetcher,signal,maxBytes,allowSearch=false){
  let current=url;
@@ -112,12 +112,12 @@ export function extractLiveEvidence(html,{title,article,question}){
   if(distinct.length!==1)return null;
   return {...capParagraphs(distinct[0].text),article:article+'-modda'};
  }
- const keys=words(question),rank=sections.map(x=>({...x,score:keys.filter(w=>norm(x.text).includes(w)).length+2*keys.filter(w=>norm(x.header).includes(w)).length})).filter(x=>x.score>=2).sort((a,b)=>b.score-a.score);
+ const keys=words(String(question).split(/\[FILE:/i,1)[0]).slice(0,24),rank=sections.map(x=>{const text=norm(x.text),header=norm(x.header);return {...x,score:keys.filter(w=>text.includes(w)).length+2*keys.filter(w=>header.includes(w)).length}}).filter(x=>x.score>=2).sort((a,b)=>b.score-a.score);
  if(!rank.length)return null;
  return {...capParagraphs(rank[0].text),article:rank[0].id?rank[0].id+'-modda':''};
 }
 export async function retrieveLiveLegalSources({question,signal,lang},{fetcher=fetch,clock=Date.now}={}){
- const plan=publicSearchPlan(question);if(signal?.aborted||plan.historical||plan.explicit&&!plan.article)return [];
+ const plan=publicSearchPlan(question);if(signal?.aborted||plan.historical||plan.explicit&&!plan.article||plan.article&&!plan.fixed&&!plan.direct.length&&plan.titles.length!==1)return [];
  const timeout=AbortSignal.timeout(14000),combined=signal?AbortSignal.any([signal,timeout]):timeout;
  const result=[];
  async function fetchDocument(doc){
