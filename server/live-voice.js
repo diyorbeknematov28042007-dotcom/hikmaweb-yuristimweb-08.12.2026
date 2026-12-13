@@ -34,12 +34,12 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  await authorize(a,user,{env});
  if(body?.consent!==LIVE_CONSENT||!['uz','ru','en'].includes(body.lang))fail('live_consent_required');
  // Global and per-account caps bound issuance, not billed tokens. Confirm provider free tier before rollout.
- await rate(a,'live-voice:user:'+user,1,180);
- await rate(a,'live-voice:global',3,600);
+ await rate(a,'live-voice:user:'+user,3,180);
+ await rate(a,'live-voice:global',6,600);
  const now=clock(),payload=liveTokenRequest(body.lang,now);
  let r;
  try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
- if(!r.ok)fail(r.status===429?'rate_limited':'live_unavailable',r.status===429?429:502);
+ if(!r.ok)fail(r.status===429?'live_provider_limit':'live_unavailable',r.status===429?429:502);
  const data=await r.json().catch(()=>null);
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
  // Return only the single-use token. Never log response, permanent key, audio or transcript.
