@@ -64,6 +64,8 @@ export default {async scheduled(event,env,ctx){
  let accepted=false;
  if(callback)await telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
  try{
+ // Telegram write access is not a registration, subscription or AI question.
+ if(!callback&&m.write_access_allowed){return new Response('OK')}
  if(command==='/language'||action==='settings:language'){await reply(u.choose,languageMenu(u));return new Response('OK')}
  if(typeof action==='string'&&/^lang:(uz|ru|en)$/.test(action)){
   const next=action.slice(5);await writeBotPreference(env,from.id,{lang:next});lang=next;t=messages[lang];u=botUI[lang];await reply(u.languageSaved,settingsMenu(u,t,env.APP_URL,pref.consent));return new Response('OK')
