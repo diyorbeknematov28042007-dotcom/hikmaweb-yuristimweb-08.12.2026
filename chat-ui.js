@@ -108,7 +108,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(disposed||busy||mode!=='chat'||!liveAllowed||dialog.open)return;
   if(!supportedLive()){report('unsupported');return}
   stopAttachment();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();
-  const l=liveLabels[lang]||liveLabels.uz;dialog.replaceChildren();
+  const l={...(liveLabels[lang]||liveLabels.uz),...({uz:{limit:'Ovozli suhbat limiti tugadi. Birozdan keyin urinib ko‘ring.',unavailable:'Jonli ovoz vaqtincha mavjud emas.'},ru:{limit:'Лимит голосовых сессий исчерпан.',unavailable:'Голосовой режим временно недоступен.'},en:{limit:'Voice session limit reached. Try again later.',unavailable:'Live Voice is temporarily unavailable.'}}[lang]||{})};dialog.replaceChildren();
   const head=el('div','chat-panel-head'),title=el('h2','',l.title);title.id='chat-panel-title';head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.setAttribute('aria-labelledby',title.id);
   const notice=el('p','chat-privacy-copy',l.notice),orb=el('div','live-voice-orb');orb.innerHTML=svg('mic');orb.setAttribute('aria-hidden','true');
   const state=el('p','live-voice-state'),seconds=el('p','live-voice-seconds','02:00');state.setAttribute('role','status');
@@ -118,7 +118,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const start=textBtn(l.start,()=>{
    if(liveSession||disposed||!dialog.open)return;
    start.disabled=true;
-   liveSession=createLiveSession({api,lang,onState:k=>{state.textContent=l[k]||l.error;orb.dataset.state=k;mute.disabled=!['listening','speaking','muted'].includes(k);if(['stopped','expired','error','permission'].includes(k)){liveSession=null;mute.disabled=true}},onSeconds:n=>{seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>el('p','',row.text)));transcript.scrollTop=transcript.scrollHeight}});
+   liveSession=createLiveSession({api,lang,onState:k=>{state.textContent=l[k]||l.error;orb.dataset.state=k;mute.disabled=!['listening','speaking','muted'].includes(k);if(['stopped','expired','error','permission','limit','unavailable'].includes(k)){liveSession=null;mute.disabled=true;start.disabled=false}},onSeconds:n=>{seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>el('p','',row.text)));transcript.scrollTop=transcript.scrollHeight}});
    liveSession.start();
   },'chat-option chat-primary');
   dialog.addEventListener('close',()=>{liveSession?.close();liveSession=null;lines=[];transcript.replaceChildren()},{once:true});
