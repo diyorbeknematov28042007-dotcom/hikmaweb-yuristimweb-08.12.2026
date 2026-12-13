@@ -16,10 +16,14 @@ test('attachment menu expands within the composer, not a modal, and cleans up li
  assert.match(css,/\.inline-attachment-options\[hidden\]\{display:none!important\}/);
  assert.doesNotMatch(css,/attachment-dialog::backdrop/);
 });
-test('image option is clearly unavailable and cannot initiate an upload',()=>{
+test('image option defaults to unavailable and upload requires Work and server analysis capability',()=>{
  const ui=file('chat-ui.js');
- assert.match(ui,/attachmentAction\('image',t\('image'\),t\('soon'\),\(\)=>explain\(t\('imageSoon'\)\)\)/);
- assert.doesNotMatch(ui,/accept\s*=\s*['"]image\//);
+ assert.match(ui,/let uploadCapability=false,analysisCapability=false/);
+ assert.match(ui,/analysis=enabled&&r.image_analysis===true/);
+ assert.match(ui,/attachmentAction\('image',t\('image'\),work&&analysisCapability\?'':t\('soon'\),\(\)=>\{if\(work&&analysisCapability\)openUploadTest\(true\);else explain\(t\('imageSoon'\)\)\}\)/);
+ assert.match(ui,/mode!=='work'\|\|!uploadCapability\|\|analyze&&!analysisCapability/);
+ assert.match(ui,/attachment_ids:mediaIds,attachment_consent:true/);
+ assert.match(ui,/mediaIds.length&&\(!analysisCapability\|\|mode!=='work'\)/);
 });
 test('attachment redesign retains current file extraction, document action and server gated queue',()=>{
  const ui=file('chat-ui.js');
