@@ -24,12 +24,22 @@ export function liveSetup(grant){
 export function supportedLive(){
  return Boolean(navigator.mediaDevices?.getUserMedia&&(window.AudioContext||window.webkitAudioContext)&&window.AudioWorkletNode&&window.WebSocket);
 }
-export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},onSeconds=()=>{}}){
- let closed=false,ready=false,muted=false,started=false,ctx=null,stream=null,socket=null,source=null,worklet=null,gain=null,nextTime=0,timer=null,connectTimer=null,deadline=0;
+// Local amplitude only: no new audio transport, recording or persistence.
+export function voiceLevel(samples){
+ if(!samples?.length)return 0;
+ let sum=0,count=0;
+ for(let i=0;i<samples.length;i+=4){const n=samples[i];if(!Number.isFinite(n))continue;sum+=n*n;count++}
+ return count?Math.min(1,Math.sqrt(sum/count)*3):0;
+}
+export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},onSeconds=()=>{},onLevel=()=>{}}){
+ let closed=false,ready=false,muted=false,started=false,ctx=null,stream=null,socket=null,source=null,worklet=null,gain=null,nextTime=0,timer=null,connectTimer=null,deadline=0,thinkingTimer=null,heardSpeech=false,lastSpeech=0;
  const players=new Set(),controller=new AbortController();
+ function level(n){try{onLevel(n)}catch{}}
+ function clearThinking(){clearTimeout(thinkingTimer);thinkingTimer=null;heardSpeech=false;lastSpeech=0}
+ function trackInput(data){if(!(data instanceof ArrayBuffer)||data.byteLength!==3200)return;const v=new DataView(data);let sum=0;for(let i=0;i<v.byteLength;i+=8){const n=v.getInt16(i,true)/32768;sum+=n*n}const n=Math.min(1,Math.sqrt(sum/(v.byteLength/8))*3);if(players.size)return;level(n);if(n>.12){lastSpeech=Date.now();if(!heardSpeech){heardSpeech=true;onState('listening')}clearTimeout(thinkingTimer);thinkingTimer=setTimeout(()=>{if(!closed&&ready&&!muted&&!players.size&&heardSpeech&&Date.now()-lastSpeech>=650){heardSpeech=false;level(0);onState('thinking')}},800)}}
  function clearPlayback(){for(const p of players){try{p.stop();p.disconnect()}catch{}}players.clear();nextTime=ctx?.currentTime||0}
  function close(reason='stopped'){
-  if(closed)return;closed=true;ready=false;controller.abort();clearTimeout(connectTimer);clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide);
+  if(closed)return;closed=true;ready=false;controller.abort();clearTimeout(connectTimer);clearInterval(timer);clearThinking();level(0);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide);
   clearPlayback();if(worklet){worklet.port.onmessage=null;worklet.port.close();try{worklet.disconnect()}catch{}}
   for(const node of [source,gain])try{node?.disconnect()}catch{}
   stream?.getTracks().forEach(t=>t.stop());
@@ -45,9 +55,9 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  }
  function play(data,mime){
   if(closed||!ctx)return;if(typeof mime!=='string'||!/^audio\/pcm(?:;rate=24000)?$/.test(mime))throw Error('live_audio_invalid');
-  const floats=decodePCM(data),buffer=ctx.createBuffer(1,floats.length,24000);buffer.copyToChannel(floats,0);
+  const floats=decodePCM(data);clearThinking();level(voiceLevel(floats));const buffer=ctx.createBuffer(1,floats.length,24000);buffer.copyToChannel(floats,0);
   const at=Math.max(ctx.currentTime+.025,nextTime);if(at+buffer.duration-ctx.currentTime>8)throw Error('live_buffer_limit');
-  const p=ctx.createBufferSource();p.buffer=buffer;p.connect(ctx.destination);players.add(p);p.onended=()=>{players.delete(p);p.disconnect();if(!players.size&&!closed&&ready)onState(muted?'muted':'listening')};p.start(at);nextTime=at+buffer.duration;onState('speaking');
+  const p=ctx.createBufferSource();p.buffer=buffer;p.connect(ctx.destination);players.add(p);p.onended=()=>{players.delete(p);p.disconnect();if(!players.size&&!closed&&ready){level(0);onState(muted?'muted':'listening')}};p.start(at);nextTime=at+buffer.duration;onState('speaking');
  }
  let messages=Promise.resolve();
  async function receive(e){
@@ -57,11 +67,11 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
   if(Object.hasOwn(x,'setupComplete')){if(ready)return;ready=true;clearTimeout(connectTimer);onState(muted?'muted':'listening');worklet.port.postMessage(!muted);return}
   if(!ready)return;
   const s=x.serverContent;if(!s)return;
-  if(s.interrupted)clearPlayback();
+  if(s.interrupted){clearPlayback();clearThinking();level(0);onState(muted?'muted':'listening')}
   if(typeof s.inputTranscription?.text==='string')onTranscript('user',s.inputTranscription.text.slice(0,1500));
   if(typeof s.outputTranscription?.text==='string')onTranscript('assistant',s.outputTranscription.text.slice(0,1500));
   if(!s.interrupted)for(const part of s.modelTurn?.parts||[])if(part.inlineData?.data)play(part.inlineData.data,part.inlineData.mimeType);
-  if(s.turnComplete&&!players.size)onState(muted?'muted':'listening');
+  if(s.turnComplete&&!players.size){clearThinking();level(0);onState(muted?'muted':'listening')}
  }
  async function start(){
   if(closed||started)return;started=true;onState('connecting');
@@ -75,7 +85,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    if(closed){captured.getTracks().forEach(t=>t.stop());return}stream=captured;
    await ctx.audioWorklet.addModule('/live-pcm-worklet.js');if(closed)return;
    source=ctx.createMediaStreamSource(stream);worklet=new AudioWorkletNode(ctx,'yuristim-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});gain=ctx.createGain();gain.gain.value=0;source.connect(worklet);worklet.connect(gain);gain.connect(ctx.destination);worklet.port.postMessage(false);
-   worklet.port.onmessage=e=>{if(!ready||muted||closed)return;try{send({realtimeInput:{audio:{data:pcmBase64(e.data),mimeType:'audio/pcm;rate=16000'}}})}catch{close('error')}};
+   worklet.port.onmessage=e=>{if(!ready||muted||closed)return;try{trackInput(e.data);send({realtimeInput:{audio:{data:pcmBase64(e.data),mimeType:'audio/pcm;rate=16000'}}})}catch{close('error')}};
    const grant=await api('live_token',{lang,consent:'public_voice_v1'},controller.signal);if(closed)return;
    deadline=Date.parse(grant.expires_at);const url=liveSocketUrl(grant),setup=liveSetup(grant);socket=new WebSocket(url);
    connectTimer=setTimeout(()=>close('error'),12000);
@@ -88,7 +98,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  }
  function toggleMute(){
   if(closed||!ready)return muted;muted=!muted;stream?.getAudioTracks().forEach(t=>{t.enabled=!muted});worklet?.port.postMessage(!muted);
-  if(muted)send({realtimeInput:{audioStreamEnd:true}});onState(muted?'muted':'listening');return muted;
+  if(muted){clearThinking();level(0);send({realtimeInput:{audioStreamEnd:true}});}onState(muted?'muted':'listening');return muted;
  }
  return {start,close,toggleMute};
 }
