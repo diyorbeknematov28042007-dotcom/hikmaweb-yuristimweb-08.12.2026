@@ -374,3 +374,40 @@ textarea.campus-input{resize:vertical;min-height:110px}
 .profile-body[data-page="profile"]>.profile-logout{border-color:transparent;margin-top:5px}
 @media(max-width:350px){.chat-segment{width:168px}.chat-segment .chat-mode{font-size:12px}.profile-wallet-line{grid-template-columns:minmax(0,1fr) minmax(0,auto) 15px}}
 @media(prefers-reduced-motion:reduce){.chat-segment::before,.chat-segment .chat-mode{transition:none}.chat-history-skeleton i,.profile-loading-skeleton i{animation:none;background:var(--soft)}}
+
+/* Design 01.1: a real worker character, not an indefinite loading spinner. */
+.chat-work-pending{justify-content:safe center;gap:12px}
+.chat-work-pending .chat-work-art{width:clamp(138px,28dvh,220px);aspect-ratio:auto;background:transparent;border:0;border-radius:0;isolation:auto}
+.chat-work-art::before{content:none;animation:none}
+.chat-work-art>svg{display:block;width:100%;height:auto;overflow:visible}
+.work-ant-body{animation:worker-ant-bob 2.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center bottom}
+.ant-case{animation:worker-ant-case 2.8s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}
+.ant-leg-one,.ant-leg-two{transform-box:fill-box;transform-origin:center top;animation:worker-ant-step 1.4s ease-in-out infinite alternate}
+.ant-leg-two{animation-direction:alternate-reverse}
+@keyframes worker-ant-bob{50%{transform:translateY(-4px)}}
+@keyframes worker-ant-case{50%{transform:rotate(-4deg)}}
+@keyframes worker-ant-step{to{transform:rotate(3deg)}}
+.chat-work-pending h1{font-size:clamp(20px,5.5vw,28px);font-weight:700}
+.chat-work-pending p{max-width:34ch;line-height:1.55}
+.chat-work-back{margin-top:6px}
+/* Only attachment options are anchored. Profile and privacy retain their original dialogs. */
+.chat-panel.attachment-dialog{position:fixed;inset:auto auto var(--attachment-bottom,100px) var(--attachment-left,12px);width:var(--attachment-width,calc(100% - 24px));max-width:none;max-height:var(--attachment-height,55dvh);min-height:0;margin:0;padding:12px;border-radius:20px;overflow:auto;overscroll-behavior:contain;box-shadow:0 8px 28px #0002;outline:none}
+.attachment-dialog::backdrop{background:#10111422}
+.attachment-dialog[open]{animation:attachment-enter .18s ease-out both}
+@keyframes attachment-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.attachment-dialog .chat-panel-head{gap:10px;margin:0 0 6px}
+.attachment-dialog .chat-panel-head h2{font-size:15px;font-weight:650;line-height:1.35;outline:none}
+.attachment-dialog .chat-panel-head .chat-icon{width:44px;height:44px;flex:0 0 44px;border-radius:50%}
+.attachment-action{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;border:0;border-radius:12px;background:var(--soft);color:var(--fg);padding:10px 12px;text-align:left;font:inherit;margin:5px 0}
+.attachment-action>svg{color:var(--brand);flex:none}
+.attachment-action-copy{display:flex;min-width:0;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.attachment-action-copy strong{font-size:14px;font-weight:600;line-height:1.35}
+.attachment-action-copy small{font-size:11px;color:var(--muted);line-height:1.4}
+.attachment-dialog p.attachment-format-note{font-size:11px;line-height:1.4;margin:9px 3px 4px}
+.attachment-queue:empty{display:none}
+.attachment-queue .chat-option{font-size:13px;min-height:44px;margin:4px 0 0}
+.attachment-queue-check{display:flex;align-items:center;gap:8px;min-height:44px;margin:4px 0 0!important;padding:6px 10px;font-size:12px!important}
+.attachment-queue-check::after{content:'•••';color:var(--brand);letter-spacing:2px;animation:worker-ant-bob 1.2s ease-in-out infinite}
+.chat-controls .chat-icon[aria-expanded=true]{background:var(--soft);color:var(--brand)}
+@media(max-height:430px){.chat-work-pending{gap:6px;padding-block:6px}.chat-work-pending .chat-work-art{width:98px}.chat-work-pending h1{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.work-ant-body,.ant-case,.ant-leg-one,.ant-leg-two,.attachment-dialog[open],.attachment-queue-check::after{animation:none}}

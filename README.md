@@ -198,6 +198,10 @@ Profil: ixcham kredit balansi, haqiqiy weekly lot granted/remaining qiymatlari m
 
 Yuklanish: SVG qorbola va qishki personaj, lokal UZ/RU/EN mavsumiy iboralar (jonli ob-havo da'vosi yo‘q), uch nuqta, skeleton, reduced motion. Animatsiyalar haqiqiy loading holatiga bog‘langan, sun'iy kutish yo‘q. Backend, DB, Worker, provider va rejim flaglari o‘zgartirilmagan. CI va real iPhone / Telegram Mini App vizual sinovi alohida tasdiqlanadi. Vercel limit holati qayta tekshirilmasdan production yangilangan deb hisoblanmasin.
 
+### Design Update 01.1 — Work va qo‘shimcha imkoniyatlar
+
+Owner: Ish rejimi tayyor bo‘lmaganda «Tez orada ko‘rishamiz!» va animatsiyali ishchi chumoli. Original mode availability server status orqali aniqlanadi; ish rejimini yoqmaydi. Paperclip paneli endi composer ustida 8px oralig‘ida ochiladi; native dialog accessibility, Escape va tashqariga bosib yopish saqlanadi. Composer, viewport va keyboard o‘zgarishlarida anchor qayta hisoblanadi; listener/observer yopilganda tozalanadi. Fayl tanlash/ajratish va hujjat prompti o‘z funksiyalari bilan saqlangan. Ish rejimi mavjud emasligini panel ochiq aytadi. Administrator / enabled workspace navbati server ruxsati bilan panelning oxirida ko‘rinadi, tekshiruv holati alohida; yangi ruxsat berilmagan. Real binary upload va Live Voice keyingi scope, mavjud browser speech input saqlangan. Real iOS/Mini App panel geometriyasi va native keyboard acceptance hali zarur.
+
 ## 10. Lokal ishga tushirish
 
 Production bazasida eksperiment qilmang. Ishonchli terminal, Git, Node.js mos LTS, npm, Vercel CLI; bot uchun Wrangler; SQL uchun Supabase CLI/Docker kerak bo‘lishi mumkin. CLI versiyasini va --help ni avval tekshiring. Test uchun alohida Supabase va Telegram muhitini ishlating; real provider billing yoki Telegram delivery tasodifan yoqilmasin.
