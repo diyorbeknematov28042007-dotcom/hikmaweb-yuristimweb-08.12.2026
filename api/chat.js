@@ -9,6 +9,7 @@ import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
+import {visionConfigured} from '../server/image-analysis.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -47,7 +48,7 @@ export default async function handler(req,res){
   const p=await getProfile(a,req,b,bot),user=p.id;
   if(action==='attachment_capability'){
    await limit(a,user,'attachment_capability',12);
-   try{const limits=await authorizeAttachmentPilot(a,user);return res.json({upload_test:true,limits})}
+   try{const limits=await authorizeAttachmentPilot(a,user);const q=await a.from('ai_modes').select('*').eq('mode','work').single();return res.json({upload_test:true,image_analysis:!q.error&&visionConfigured(q.data),limits})}
    catch{return res.json({upload_test:false})}
   }
   if(action==='attachment_reserve'||action==='attachment_confirm'){
