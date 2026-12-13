@@ -66,33 +66,35 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const servicePage=el('section','stage3-service-page');servicePage.hidden=true;root.append(servicePage);
  const dialog=el('dialog','chat-panel');root.append(dialog);
  let attachmentOpen=false,queueAccess=null,queueFlight=null,queueCheckedAt=0;
- let uploadCapability=false,uploadCapabilityFlight=null,uploadTestController=null;
+ let uploadCapability=false,analysisCapability=false,uploadCapabilityFlight=null,uploadTestController=null;
  const uploadLabels={
  uz:{title:'Fayl yuklash sinovi',notice:'Faqat maxfiy bo‘lmagan sinov fayli. 5 MB gacha. Vaqtincha saqlanadi; AI tahliliga yuborilmaydi. Bekor qilinganda serverdagi nusxa muddati tugagach o‘chiriladi.',pick:'Fayl yoki rasm tanlash',upload:'Sinov uchun yuklash',ready:'Yuklandi va tekshirildi. AI tahlili hali ulanmagan.',loading:'Yuklanmoqda…',checking:'Tekshirilmoqda…',cancel:'Bekor qilish',error:'Yuklash amalga oshmadi. Qayta urinib ko‘ring.'},
  ru:{title:'Тест загрузки',notice:'Только неконфиденциальный тестовый файл до 5 МБ. Временное хранение, без анализа ИИ. После отмены серверная копия удаляется по истечении срока.',pick:'Выбрать файл или изображение',upload:'Загрузить для теста',ready:'Загружено и проверено. Анализ ИИ ещё не подключён.',loading:'Загрузка…',checking:'Проверка…',cancel:'Отмена',error:'Не удалось загрузить файл. Повторите попытку.'},
  en:{title:'Attachment upload test',notice:'Use a non-confidential test file only, up to 5 MB. Temporary storage; no AI analysis. After cancellation, any server copy is removed after expiry.',pick:'Choose file or image',upload:'Upload for testing',ready:'Uploaded and checked. AI analysis is not connected yet.',loading:'Uploading…',checking:'Checking…',cancel:'Cancel',error:'Upload failed. Please try again.'}};
  function refreshUploadCapability(){
   if(disposed||uploadCapabilityFlight||mode!=='work'||!status?.modes?.some(x=>x.mode==='work'&&x.enabled))return;
-  uploadCapabilityFlight=api('attachment_capability').then(r=>{if(disposed)return;const enabled=r.upload_test===true;if(enabled!==uploadCapability){uploadCapability=enabled;if(attachmentOpen)renderAttachmentOptions()}}).catch(()=>{uploadCapability=false;if(attachmentOpen)renderAttachmentOptions()}).finally(()=>{uploadCapabilityFlight=null});
+  uploadCapabilityFlight=api('attachment_capability').then(r=>{if(disposed)return;const enabled=r.upload_test===true,analysis=enabled&&r.image_analysis===true;if(enabled!==uploadCapability||analysis!==analysisCapability){uploadCapability=enabled;analysisCapability=analysis;if(attachmentOpen)renderAttachmentOptions()}}).catch(()=>{uploadCapability=false;analysisCapability=false;if(attachmentOpen)renderAttachmentOptions()}).finally(()=>{uploadCapabilityFlight=null});
  }
- function openUploadTest(){
-  if(disposed||busy||mode!=='work'||!uploadCapability||dialog.open)return;
+ function openUploadTest(analyze=false){
+  if(disposed||busy||mode!=='work'||!uploadCapability||analyze&&!analysisCapability||dialog.open)return;
   stopAttachment();const l=uploadLabels[lang]||uploadLabels.uz;
-  dialog.replaceChildren();const head=el('div','chat-panel-head'),title=el('h2','',l.title);title.id='chat-panel-title';head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.setAttribute('aria-labelledby',title.id);
-  const notice=el('p','chat-privacy-copy',l.notice),picker=el('input');picker.type='file';picker.accept='.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp';picker.setAttribute('aria-label',l.pick);picker.className='attachment-test-picker';
+  const imageLabels={uz:{notice:'Maxfiy bo‘lmagan rasmni tanlang. Yuborish tugmasini bosganingizda rasm OpenAI modeliga tahlil uchun uzatiladi. Kredit sarflanadi. Asl rasm suhbat tarixida saqlanmaydi.',attach:'Biriktirish',question:'Rasmni tahlil qiling.',reattach:'Rasmni qayta biriktiring.'},ru:{notice:'Выберите неконфиденциальное изображение. При отправке оно передаётся модели OpenAI для анализа, расходуются кредиты. Оригинал не сохраняется в истории чата.',attach:'Прикрепить',question:'Проанализируйте изображение.',reattach:'Прикрепите изображение заново.'},en:{notice:'Choose a non-confidential image. Sending it submits the image to OpenAI for analysis and uses credits. The original is not stored in chat history.',attach:'Attach',question:'Analyze the image.',reattach:'Attach the image again.'}}[lang];
+  dialog.replaceChildren();const head=el('div','chat-panel-head'),title=el('h2','',analyze?t('image'):l.title);title.id='chat-panel-title';head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.setAttribute('aria-labelledby',title.id);
+  const notice=el('p','chat-privacy-copy',analyze?imageLabels.notice:l.notice),picker=el('input');picker.type='file';picker.accept=analyze?'.png,.jpg,.jpeg,.webp':'.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp';picker.setAttribute('aria-label',l.pick);picker.className='attachment-test-picker';
   const preview=el('img','attachment-test-preview');preview.hidden=true;preview.alt='';const progress=el('progress','attachment-test-progress');progress.max=100;progress.value=0;progress.hidden=true;progress.setAttribute('aria-label',l.loading);
   const msg=el('p','attachment-test-status');msg.setAttribute('role','status');
   let selected=null,previewUrl=null;
   const clearPreview=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;preview.removeAttribute('src');preview.hidden=true};
   const cancel=textBtn(l.cancel,()=>{uploadTestController?.abort();dialog.close()},'chat-option');
-  const upload=textBtn(l.upload,async()=>{
+  const upload=textBtn(analyze?imageLabels.attach:l.upload,async()=>{
    if(!selected||uploadTestController||disposed||!dialog.open)return;
+   if(analyze&&(files.filter(f=>f.attachmentId).length>=3||files.length>=(status?.attachmentLimits?.count||3)||files.reduce((n,f)=>n+f.size,0)+selected.size>5*1024*1024)){msg.textContent=t('fileError');return}
    const controller=new AbortController();uploadTestController=controller;picker.disabled=upload.disabled=true;progress.hidden=false;progress.value=0;msg.textContent=l.loading;
-   try{await runAttachmentUpload({api,accountId,file:selected,signal:controller.signal,onProgress:p=>{if(!disposed&&dialog.open&&!controller.signal.aborted){progress.value=p;msg.textContent=p===100?l.checking:l.loading+' '+p+'%'}}});if(!disposed&&dialog.open&&!controller.signal.aborted){msg.textContent=l.ready;selected=null;picker.value=''}}
+   try{const result=await runAttachmentUpload({api,accountId,file:selected,signal:controller.signal,onProgress:p=>{if(!disposed&&dialog.open&&!controller.signal.aborted){progress.value=p;msg.textContent=p===100?l.checking:l.loading+' '+p+'%'}}});if(!disposed&&dialog.open&&!controller.signal.aborted){if(analyze){files.push({name:result.name,size:result.bytes,text:'',attachmentId:result.id});if(!textarea.value.trim())textarea.value=imageLabels.question;renderFiles();syncControls();dialog.close()}else{msg.textContent=l.ready;selected=null;picker.value=''}}}
    catch{if(!disposed&&dialog.open&&!controller.signal.aborted)msg.textContent=l.error}
    finally{if(uploadTestController===controller)uploadTestController=null;if(!disposed&&dialog.open){picker.disabled=false;upload.disabled=!selected}}
   },'chat-option chat-primary');upload.disabled=true;
-  picker.onchange=()=>{clearPreview();selected=null;msg.textContent='';progress.hidden=true;try{const file=picker.files?.[0];if(file){const meta=validateUploadFile(file);selected=file;if(meta.type.startsWith('image/')){previewUrl=URL.createObjectURL(file);preview.src=previewUrl;preview.hidden=false}}}catch{picker.value='';msg.textContent=t('fileError')}upload.disabled=!selected};
+  picker.onchange=()=>{clearPreview();selected=null;msg.textContent='';progress.hidden=true;try{const file=picker.files?.[0];if(file){const meta=validateUploadFile(file);if(analyze&&!meta.type.startsWith('image/'))throw Error('attachment_type');selected=file;if(meta.type.startsWith('image/')){previewUrl=URL.createObjectURL(file);preview.src=previewUrl;preview.hidden=false}}}catch{picker.value='';msg.textContent=t('fileError')}upload.disabled=!selected};
   dialog.addEventListener('close',()=>{uploadTestController?.abort();clearPreview();selected=null;picker.value=''}, {once:true});
   dialog.append(head,notice,picker,preview,progress,msg,upload,cancel);dialog.showModal();
  }
@@ -111,10 +113,10 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const notice=el('p','inline-attachment-notice');notice.hidden=true;notice.setAttribute('role','status');
   const explain=message=>{notice.hidden=false;notice.textContent=message};
   const file=attachmentAction('plus',t('file'),work?'':t(ready?'workOnlyShort':'soon'),()=>{if(!work){explain(t(ready?'workOnly':'workFileNote'));return}stopAttachment();attach()});
-  const image=attachmentAction('image',t('image'),t('soon'),()=>explain(t('imageSoon')));
+  const image=attachmentAction('image',t('image'),work&&analysisCapability?'':t('soon'),()=>{if(work&&analysisCapability)openUploadTest(true);else explain(t('imageSoon'))});
   const doc=attachmentAction('document',t('document'),work?'':t(ready?'workOnlyShort':'soon'),()=>{if(!work){explain(t(ready?'workOnly':'workFileNote'));return}stopAttachment();textarea.value=t('documentPrompt')+textarea.value;textarea.dispatchEvent(new Event('input'));textarea.focus()});
   options.replaceChildren(file,image,doc);
-  if(work&&uploadCapability)options.append(attachmentAction('plus',uploadLabels[lang].title,'',openUploadTest));
+  if(work&&uploadCapability)options.append(attachmentAction('plus',uploadLabels[lang].title,'',()=>openUploadTest(false)));
   if(mode==='chat'&&queueAccess&&(queueAccess.canary||queueAccess.enabled)){
    const canary=queueAccess.canary===true;options.append(attachmentAction('queue',canary?t('queueCanary'):t('queueShort'),'',()=>{stopAttachment();submitQueued(canary)}));
   }
@@ -195,15 +197,15 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(busy||olderLoading||loadingThread||disposed||service!=='ai'||archivedThread||!status?.modes?.find(x=>x.mode===mode)?.enabled)return;
   if(regenerate&&!conversation)return;
   const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;if(free&&!acknowledgePreview())return;
-  let text=textarea.value.trim();if(!regenerate&&files.length){text+='\n\n'+files.map(f=>'[FILE: '+f.name+']\n'+f.text+'\n[/FILE]').join('\n\n')}
+  let text=textarea.value.trim();const mediaIds=regenerate?[]:files.filter(f=>f.attachmentId).map(f=>f.attachmentId),textFiles=files.filter(f=>!f.attachmentId);if(mediaIds.length&&(!analysisCapability||mode!=='work')){report('provider_unconfigured');return}if(!regenerate&&textFiles.length){text+='\n\n'+textFiles.map(f=>'[FILE: '+f.name+']\n'+f.text+'\n[/FILE]').join('\n\n')}
   if(!regenerate&&(!text||text.length>(mode==='work'?100000:12000))){report('context_too_long');return}
   const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();active={id,controller};busy=true;stopRequested=false;report('');
-  if(!regenerate){rows.push({role:'user',content:text,mode});textarea.value='';textarea.style.height='auto';files=[];renderFiles()}
+  if(!regenerate){rows.push({role:'user',content:text+(mediaIds.length?'\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]':''),mode});textarea.value='';textarea.style.height='auto';files=[];renderFiles()}
   const answer={role:'assistant',content:'',mode,pending:true};rows.push(answer);renderRows();syncControls();let started=false,done=false;
   const deadline=setTimeout(()=>controller.abort(),135000);
-  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:free},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
+  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:free,...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
    if(!done&&!disposed)throw Error('failed');
-  }catch(e){if(!disposed){if(!started){rows=oldRows;textarea.value=oldText;files=oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}report(e.name==='AbortError'?'cancelled':e.message)}}
+  }catch(e){if(!disposed){if(!started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}report(e.name==='AbortError'?'cancelled':e.message)}}
   finally{answer.pending=false;if(!answer.content)rows=rows.filter(row=>row!==answer);cache.invalidate();clearTimeout(deadline);active=null;busy=false;stopRequested=false;if(!disposed){renderRows();syncControls();refreshStatus();menu?.refresh()}}
  }
  async function stop(){if(!active||stopRequested)return;stopRequested=true;syncControls();try{await api('cancel',{request_id:active.id})}catch{active?.controller.abort()}}
