@@ -26,7 +26,13 @@ export async function writeBotPreference(env,id,change,now=Date.now()){
 }
 const settingsMenu=(u,t,url,consent)=>({inline_keyboard:[[{text:u.language,callback_data:'settings:language'},{text:u.privacy,callback_data:'settings:privacy'}],[{text:t.balance,callback_data:'balance'},{text:u.history,callback_data:'logins'}],[{text:u.linked,web_app:{url}}],[{text:u.back,callback_data:'menu'}]]});
 const languageMenu=u=>({inline_keyboard:[[{text:"O‘zbekcha",callback_data:'lang:uz'},{text:'Русский',callback_data:'lang:ru'},{text:'English',callback_data:'lang:en'}],[{text:u.settings,callback_data:'settings'}]]});
-const consentMenu=(u,active)=>({inline_keyboard:[[{text:active?u.revoke:u.agree,callback_data:active?'consent:revoke':'consent:agree'}],[{text:u.settings,callback_data:'settings'}]]});
+const NOTICE_VERSION='free_ai_notice_v2';
+const sharedNoticeWords={
+ uz:{notice:'Yuristim AI xato qilishi mumkin. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google bepul xizmatidagi savol va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin.',agree:'Tushundim',details:'Batafsil',resend:'Tasdiqlagach, savolingizni qayta yuboring.',consented:'Tushundim tasdig‘i saqlandi. Endi savolingizni yozing.',revoked:'Tasdiq bekor qilindi.',unavailable:'Tasdiqlash xizmati vaqtincha mavjud emas. Keyinroq qayta urinib ko‘ring.'},
+ ru:{notice:'Yuristim AI может ошибаться. Не отправляйте личные или конфиденциальные данные. Google может использовать запросы и ответы бесплатного сервиса для его улучшения.',agree:'Понятно',details:'Подробнее',resend:'После подтверждения отправьте вопрос снова.',consented:'Подтверждение сохранено. Напишите свой вопрос.',revoked:'Подтверждение отозвано.',unavailable:'Подтверждение временно недоступно. Попробуйте позже.'},
+ en:{notice:'Yuristim AI can make mistakes. Do not send personal or confidential information. Google may use free-service prompts and responses to improve its services.',agree:'I understand',details:'Learn more',resend:'After acknowledging, send your question again.',consented:'Acknowledgement saved. Send your question.',revoked:'Acknowledgement withdrawn.',unavailable:'Acknowledgement is temporarily unavailable. Try again later.'}
+};
+const consentMenu=(u,active,url,shared=false)=>({inline_keyboard:[[{text:active?u.revoke:u.agree,callback_data:shared?(active?'notice:v2:revoke':'notice:v2:ack'):(active?'consent:revoke':'consent:agree')}],...(shared?[[{text:u.details,url:new URL('/ommaviyofferta',url).href}]]:[]),[{text:u.settings,callback_data:'settings'}]]});
 
 export function splitText(s,max=3800){const chunks=[];let rest=String(s);while(rest.length>max){let i=rest.lastIndexOf('\n',max);if(i<max/2)i=max;if(/[\uD800-\uDBFF]/.test(rest[i-1]))i--;chunks.push(rest.slice(0,i));rest=rest.slice(i)}if(rest)chunks.push(rest);return chunks}
 async function telegram(env,method,data){const r=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error('telegram_http_error');const d=await r.json();if(d.ok!==true)throw Error('telegram_api_error');return true}
@@ -52,21 +58,16 @@ export default {async scheduled(event,env,ctx){
  const callback=update.callback_query,m=callback?.message||update.message,from=callback?.from||m?.from;
  if(m?.chat?.type!=='private'||!Number.isSafeInteger(from?.id))return new Response('OK');
  if(from.id<=0||m.chat.id!==from.id||!Number.isSafeInteger(update.update_id)||update.update_id<0)return new Response('OK');
- const pref=await readBotPreferences(env,from.id);let lang=pref.lang||botLanguage(from.language_code),t=messages[lang],u=botUI[lang];const chat_id=m.chat.id;
+ let pref=await readBotPreferences(env,from.id);let lang=pref.lang||botLanguage(from.language_code),t=messages[lang],u=botUI[lang];const chat_id=m.chat.id;
  const reply=(text,reply_markup)=>telegram(env,'sendMessage',{chat_id,text,...(reply_markup?{reply_markup}:{})});
  const input=callback?'':typeof m.text==='string'?m.text.trim():'',command=input.split(/\s+/)[0].split('@')[0].toLowerCase(),action=callback?.data;
  let accepted=false;
  if(callback)await telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
  try{
- if(command==='/settings'||action==='settings'){
-  await reply(u.openSettings+'\n'+(pref.consent?u.active:u.inactive),settingsMenu(u,t,env.APP_URL,pref.consent));return new Response('OK')
- }
  if(command==='/language'||action==='settings:language'){await reply(u.choose,languageMenu(u));return new Response('OK')}
  if(typeof action==='string'&&/^lang:(uz|ru|en)$/.test(action)){
   const next=action.slice(5);await writeBotPreference(env,from.id,{lang:next});lang=next;t=messages[lang];u=botUI[lang];await reply(u.languageSaved,settingsMenu(u,t,env.APP_URL,pref.consent));return new Response('OK')
  }
- if(action==='settings:privacy'||command==='/privacy'){await reply(u.notice+'\n\n'+(pref.consent?u.active:u.inactive),consentMenu(u,pref.consent));return new Response('OK')}
- if(action==='consent:revoke'){await writeBotPreference(env,from.id,{consent:false});await reply(u.revoked,settingsMenu(u,t,env.APP_URL,false));return new Response('OK')}
  if(command==='/help'){await reply(u.help,menu(t,env.APP_URL,u));return new Response('OK')}
  if(command==='/opscheck'&&!callback){
   const d=await backend(env,'/api/chat',{action:'ops_check',telegram_id:from.id});
@@ -77,7 +78,26 @@ export default {async scheduled(event,env,ctx){
  const lookup=await backend(env,'/api/bot',{telegram_id:from.id});
  if(!lookup.ok){await reply(u.retry);return new Response('OK')}
  if(!lookup.data.registered){await reply(t.register,{inline_keyboard:[[{text:t.login,web_app:{url:env.APP_URL}}],[{text:u.language,callback_data:'settings:language'}]]});return new Response('OK')}
- if(action==='consent:agree'){await writeBotPreference(env,from.id,{consent:true});await reply(u.consented,menu(t,env.APP_URL,u));return new Response('OK')}
+ const shared=lookup.data.notice_version===NOTICE_VERSION;
+ const sharedAvailable=shared&&typeof lookup.data.notice_acknowledged==='boolean';
+ if(shared){u={...u,...sharedNoticeWords[lang]};pref={...pref,available:sharedAvailable,consent:sharedAvailable&&lookup.data.notice_acknowledged===true}}
+ if(command==='/settings'||action==='settings'){
+  await reply(u.openSettings+'\n'+(pref.available?(pref.consent?u.active:u.inactive):u.unavailable),settingsMenu(u,t,env.APP_URL,pref.consent));return new Response('OK')
+ }
+ if(action==='settings:privacy'||command==='/privacy'){
+  await reply(pref.available?u.notice+'\n\n'+(pref.consent?u.active:u.inactive):u.unavailable,pref.available?consentMenu(u,pref.consent,env.APP_URL,shared):undefined);return new Response('OK')
+ }
+ if(shared&&['consent:agree','consent:revoke'].includes(action)){
+  await reply(pref.available?u.notice:u.unavailable,pref.available?consentMenu(u,pref.consent,env.APP_URL,true):undefined);return new Response('OK')
+ }
+ if(shared&&['notice:v2:ack','notice:v2:revoke'].includes(action)){
+  if(!sharedAvailable){await reply(u.unavailable);return new Response('OK')}
+  const ack=action==='notice:v2:ack',q=await backend(env,'/api/chat',{action:ack?'bot_notice_ack':'bot_notice_revoke',telegram_id:from.id,version:NOTICE_VERSION,confirm:true});
+  if(!q.ok||q.data.version!==NOTICE_VERSION||q.data.acknowledged!==ack){await reply(u.unavailable);return new Response('OK')}
+  await reply(ack?u.consented:u.revoked,ack?menu(t,env.APP_URL,u):settingsMenu(u,t,env.APP_URL,false));return new Response('OK')
+ }
+ if(!shared&&action==='consent:revoke'){await writeBotPreference(env,from.id,{consent:false});await reply(u.revoked,settingsMenu(u,t,env.APP_URL,false));return new Response('OK')}
+ if(!shared&&action==='consent:agree'){await writeBotPreference(env,from.id,{consent:true});await reply(u.consented,menu(t,env.APP_URL,u));return new Response('OK')}
  if(command==='/stop'){
   const d=await backend(env,'/api/chat',{action:'bot_cancel',telegram_id:from.id});
   const labels={uz:['To‘xtatish so‘rovi qabul qilindi. Holatini /jobs orqali tekshiring.','To‘xtatiladigan bot vazifasi yo‘q.'],ru:['Запрос на остановку принят. Проверьте /jobs.','Нет активного задания бота.'],en:['Stop requested. Check /jobs for status.','No active bot job to stop.']}[lang];
@@ -97,18 +117,18 @@ export default {async scheduled(event,env,ctx){
   await reply(labels[0]+' (Toshkent)\n\n'+(lines.join('\n')||labels[1]),menu(t,env.APP_URL,u));return new Response('OK')
  }
  if(command==='/start'||command==='/menu'||action==='menu'){if(command==='/start'&&env.TELEGRAM_WELCOME_STICKER)await telegram(env,'sendSticker',{chat_id,sticker:env.TELEGRAM_WELCOME_STICKER}).catch(()=>false);await reply(command==='/start'?t.welcome:u.menuTitle,menu(t,env.APP_URL,u));return new Response('OK')}
- if(action==='ai'){await reply(pref.consent?t.ask:u.notice,pref.consent?undefined:consentMenu(u,false));return new Response('OK')}
+ if(action==='ai'){await reply(pref.consent?t.ask:pref.available?u.notice:u.unavailable,pref.consent||!pref.available?undefined:consentMenu(u,false,env.APP_URL,shared));return new Response('OK')}
  if(action==='work'){await reply(t.workPending,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,'work')}}]]});return new Response('OK')}
  if(['lawyer','research','services'].includes(action)){await reply(t.redirect,{inline_keyboard:[[{text:t.open,web_app:{url:serviceUrl(env.APP_URL,action)}}]]});return new Response('OK')}
  if(action==='new'||command==='/new'){const q=await backend(env,'/api/chat',{action:'bot_new',telegram_id:from.id});await reply(q.ok?t.fresh:q.data.code==='request_in_progress'?t.busy:t.error);return new Response('OK')}
  if(command==='/balance'||action==='balance'){const q=await backend(env,'/api/chat',{action:'bot_status',telegram_id:from.id});await reply(q.ok?t.balance+': '+q.data.balance:t.error);return new Response('OK')}
- const canary=command==='/askqueue',explicit=command==='/ask'||canary,confirmed=explicit||pref.consent;const question=explicit?input.slice(input.split(/\s+/)[0].length).trim():input;
+ const canary=command==='/askqueue',explicit=command==='/ask'||canary,confirmed=shared?pref.consent:(explicit||pref.consent);const question=explicit?input.slice(input.split(/\s+/)[0].length).trim():input;
  if(callback){await reply(u.menuTitle,menu(t,env.APP_URL,u));return new Response('OK')}
  if(command.startsWith('/')&&!explicit){await reply(u.unknown);return new Response('OK')}
  if(!input){await reply(u.media,{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});return new Response('OK')}
- if(!question){await reply(pref.consent?t.ask:t.preview);return new Response('OK')}
+ if(!question){await reply(pref.consent?t.ask:pref.available?u.notice:u.unavailable,pref.consent||!pref.available?undefined:consentMenu(u,false,env.APP_URL,shared));return new Response('OK')}
  if(question.length>12000){await reply(u.long);return new Response('OK')}
- if(!confirmed){await reply(pref.available?u.notice+'\n\n'+u.resend:u.unavailable,pref.available?consentMenu(u,false):undefined);return new Response('OK')}
+ if(!confirmed){await reply(pref.available?u.notice+'\n\n'+u.resend:u.unavailable,pref.available?consentMenu(u,false,env.APP_URL,shared):undefined);return new Response('OK')}
  const queued=await backend(env,'/api/chat',{action:'bot_enqueue',telegram_id:from.id,update_id:update.update_id,lang,text:question,general_question:true,canary});
  if(!queued.ok){if(queued.status===403){await reply(u.notAllowed);return new Response('OK')}if(queued.status<500){await reply(queued.status===429?u.retry:t.error);return new Response('OK')}return new Response('Queue unavailable',{status:503})}
  if(queued.data.state==='duplicate')return new Response('OK');
