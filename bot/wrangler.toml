@@ -7,3 +7,21 @@ APP_URL = "https://yuristimweb.vercel.app"
 
 [triggers]
 crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "BOT_PREFS"
+database_name = "yuristim-bot-preferences"
+database_id = "f3c440e0-d9e0-4a06-bece-3e4e05657975"
+migrations_dir = "migrations"
+
+[[queues.producers]]
+binding = "BOT_WAKEUP"
+queue = "yuristim-bot-wakeup"
+
+[[queues.consumers]]
+queue = "yuristim-bot-wakeup"
+max_batch_size = 1
+max_batch_timeout = 0
+max_concurrency = 2
+max_retries = 2
+retry_delay = 5
