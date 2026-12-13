@@ -16,7 +16,7 @@ export function attachmentLimits(pro){return {count:pro===true?10:3,bytes:MAX_AN
 export function validateAttachmentMetadata(raw){
  if(!raw||typeof raw.name!=='string'||!Number.isSafeInteger(raw.size)||raw.size<1||raw.size>MAX_ANALYSIS_BYTES)throw bad('attachment_invalid');
  const name=raw.name.normalize('NFC').trim();
- if(!name||name.length>150||/[\x00-\x1f\x7f/\\\u202a-\u202e\u2066-\u2069]/u.test(name))throw bad('attachment_invalid');
+ if(!name||name.lastIndexOf('.')<=0||name.length>150||/[\x00-\x1f\x7f/\\\u202a-\u202e\u2066-\u2069]/u.test(name))throw bad('attachment_invalid');
  const ext=name.split('.').pop().toLowerCase(),mime=Object.hasOwn(formats,ext)?formats[ext]:null;
  if(!mime||typeof raw.type!=='string'||(raw.type!==''&&raw.type!==mime&&raw.type!=='application/octet-stream'))throw bad('attachment_type');
  return {name,ext:ext==='jpeg'?'jpg':ext,mime,size:raw.size};
@@ -60,7 +60,7 @@ export function sniffAttachment(bytes,mime){
 // Only call after a transactional manifest reservation and authorization. Signed token lasts 2h, so cleanup is deferred until expiry.
 export async function issueAttachmentUpload(storage,row,user,options){
  const meta=checkAttachmentRecord(row,user,options);
- if(row.state!=='pending'||Date.parse(row.expires_at)-(options?.clock?.()??Date.now())<SIGNED_UPLOAD_TTL_MS)throw bad('attachment_expired');
+ if(row.state!=='pending'||Date.parse(row.expires_at)-(options?.clock?.()??Date.now())<SIGNED_UPLOAD_TTL_MS+5*60*1000)throw bad('attachment_expired');
  const result=await storage.from(ATTACHMENT_BUCKET).createSignedUploadUrl(meta.path,{upsert:false});
  if(result.error||typeof result.data?.token!=='string'||result.data.path!==meta.path)throw bad('attachment_upload_failed');
  return {id:meta.id,path:meta.path,token:result.data.token,mime:meta.mime,bytes:meta.size};
