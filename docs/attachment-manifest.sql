@@ -73,4 +73,24 @@ as $$
 $$;
 revoke all on function public.attachment_cleanup_claim_v1() from public,anon,authenticated;
 grant execute on function public.attachment_cleanup_claim_v1() to service_role;
+
+-- One-time claim: consume before reading bytes, even when generation fails.
+-- A 5 minute remaining lifetime exceeds the bounded synchronous API request.
+-- No durable queues, replay or regeneration are permitted for this pilot.
+create function public.attachment_consume_images_v1(p_user uuid,p_ids uuid[])
+returns setof public.user_attachments language plpgsql security invoker set search_path=''
+as $
+declare n integer; t timestamptz;
+begin
+ n:=pg_catalog.cardinality(p_ids);
+ if n is null or n not between 1 and 3 or (select count(distinct x) from pg_catalog.unnest(p_ids) x)<>n then raise exception 'attachment_invalid'; end if;
+ t:=pg_catalog.clock_timestamp();
+ perform 1 from public.user_attachments where id=any(p_ids) and user_id=p_user order by id for update;
+ if (select count(*) from public.user_attachments where id=any(p_ids) and user_id=p_user and state='ready' and expires_at>t+interval '5 minutes' and mime_type in ('image/png','image/jpeg','image/webp'))<>n then raise exception 'attachment_not_ready'; end if;
+ if (select coalesce(sum(declared_size),0) from public.user_attachments where id=any(p_ids) and user_id=p_user)>5242880 then raise exception 'attachment_limit'; end if;
+ return query update public.user_attachments set state='consumed' where id=any(p_ids) and user_id=p_user returning *;
+end $;
+revoke all on function public.attachment_consume_images_v1(uuid,uuid[]) from public,anon,authenticated;
+grant execute on function public.attachment_consume_images_v1(uuid,uuid[]) to service_role;
+
 commit;
