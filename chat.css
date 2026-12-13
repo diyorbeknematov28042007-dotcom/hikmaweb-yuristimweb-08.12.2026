@@ -426,3 +426,5 @@ textarea.campus-input{resize:vertical;min-height:110px}
 .live-voice-state,.live-voice-seconds{text-align:center;font-variant-numeric:tabular-nums}
 .live-voice-transcript{max-height:160px;overflow:auto;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .live-voice-transcript p{margin:6px 0}
+
+.preview-notice-dialog{inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(calc(100% - 32px),420px);padding:22px;max-height:80dvh}.preview-notice-dialog h2{font-size:20px;margin:0 0 12px}.notice-detail{color:var(--button);font-weight:600;text-decoration:underline;display:inline-block;padding:6px 0}.notice-actions{display:flex;gap:10px;margin-top:16px}.notice-actions button{flex:1;min-height:44px;justify-content:center}.notice-error:empty{display:none}.notice-error{color:#b42318!important}

@@ -34,5 +34,11 @@
     "api/chat.js": {
       "maxDuration": 180
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/ommaviyofferta",
+      "destination": "/ommaviyofferta.html"
+    }
+  ]
 }

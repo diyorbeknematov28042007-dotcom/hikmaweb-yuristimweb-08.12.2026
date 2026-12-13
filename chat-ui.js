@@ -1,4 +1,3 @@
-import {previewConsent} from './auth-flow.js';
 import {extractDocument,isSupported,downloadWord} from './documents.js';
 import {mountMenu,menuText} from './menu-ui.js';
 import {mountCampus} from './campus-ui.js';
@@ -49,7 +48,38 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  let lang=W[initialLang]?initialLang:'uz',mode='chat',conversation=null,rows=[],status=null,files=[],busy=false,disposed=false,active=null,recognition=null,speaking=false,stopRequested=false,epoch=0,service='ai',archivedThread=false,menu=null,disposeCampus=null,disposeProfile=null,loadingThread=false,olderAvailable=false,olderLoading=false;
  const cache=createReadCache();let bootFlight=null,profileIdentity=null;
  const t=k=>W[lang][k]||W.uz[k]||W[lang].failed;
- const acknowledgePreview=previewConsent({getItem:k=>sessionStorage.getItem(k),setItem:(k,v)=>sessionStorage.setItem(k,v)},accountId,()=>window.confirm(t('freeConfirm')));
+ const noticeVersion='free_ai_notice_v2';let noticeChecking=false;
+ const noticeWords={
+  uz:{title:'Muhim ma’lumot',copy:'Yuristim AI xato qilishi mumkin. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google bepul xizmatidagi so‘rov va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin.',ok:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',error:'Tasdiqni saqlab bo‘lmadi. Qayta urinib ko‘ring.'},
+  ru:{title:'Важная информация',copy:'Yuristim AI может ошибаться. Не отправляйте личные или конфиденциальные данные. Google может использовать запросы и ответы бесплатного сервиса для его улучшения.',ok:'Понятно',details:'Подробнее',cancel:'Отмена',error:'Не удалось сохранить подтверждение. Повторите попытку.'},
+  en:{title:'Important information',copy:'Yuristim AI can make mistakes. Do not send personal or confidential information. Google may use free-service prompts and responses to improve its services.',ok:'I understand',details:'Learn more',cancel:'Cancel',error:'Could not save acknowledgement. Please try again.'}
+ };
+ async function acknowledgePreview(){
+  if(noticeChecking||disposed)return false;
+  noticeChecking=true;
+  try{
+   const state=await rawApi('notice_status');if(disposed)return false;
+   if(state.version===noticeVersion&&state.acknowledged===true)return true;
+   if(state.version!==noticeVersion||noticeDialog.open||dialog.open)return false;
+   const w=noticeWords[lang]||noticeWords.uz;
+   textarea.blur();noticeDialog.replaceChildren();
+   const h=el('h2','',w.title);h.id='preview-notice-title';
+   const p=el('p','chat-privacy-copy',w.copy),a=el('a','notice-detail',w.details);
+   a.href='/ommaviyofferta';a.target='_blank';a.rel='noopener noreferrer';
+   const err=el('p','notice-error');err.setAttribute('role','alert');
+   const actions=el('div','notice-actions'),cancel=textBtn(w.cancel,()=>noticeDialog.close(),'chat-option'),ok=textBtn(w.ok,async()=>{
+    if(ok.disabled||disposed)return;ok.disabled=cancel.disabled=true;err.textContent='';
+    try{const result=await rawApi('notice_ack',{version:noticeVersion,confirm:true});
+     if(result.version!==noticeVersion||result.acknowledged!==true)throw Error('failed');
+     if(noticeDialog.open&&!disposed){noticeDialog.returnValue='accepted';noticeDialog.close('accepted')}
+    }catch{if(!disposed){err.textContent=w.error;ok.disabled=cancel.disabled=false}}
+   },'chat-option chat-primary');
+   actions.append(cancel,ok);noticeDialog.append(h,p,a,err,actions);noticeDialog.returnValue='';
+   const answer=new Promise(resolve=>noticeDialog.addEventListener('close',()=>resolve(noticeDialog.returnValue==='accepted'),{once:true}));
+   noticeDialog.showModal();ok.focus({preventScroll:true});return await answer;
+  }catch(e){if(!disposed)report(e.message||'failed');return false}
+  finally{noticeChecking=false}
+ }
 
  const shell=root.closest('#shell');shell.classList.add('chat-active');root.className='screen chat-screen';root.replaceChildren();
  const top=el('div','chat-header'),menuBtn=iconBtn('menu',t('menu'),()=>panel('menu')),seg=el('div','chat-segment'),profileBtn=iconBtn('user',t('profile'),()=>panel('profile'));
@@ -66,6 +96,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const pending=el('section','chat-work-pending');pending.hidden=true;pending.setAttribute('role','status');const art=el('div','chat-work-art');art.setAttribute('aria-hidden','true');art.innerHTML=workAntArt;const pendingTitle=el('h1'),pendingNote=el('p'),back=textBtn(t('backChat'),()=>setMode('chat'),'chat-option chat-primary chat-work-back');pending.append(art,pendingTitle,pendingNote,back);root.append(pending);
  const servicePage=el('section','stage3-service-page');servicePage.hidden=true;root.append(servicePage);
  const dialog=el('dialog','chat-panel');root.append(dialog);
+ const noticeDialog=el('dialog','chat-panel preview-notice-dialog');noticeDialog.setAttribute('aria-labelledby','preview-notice-title');root.append(noticeDialog);
  let attachmentOpen=false,queueAccess=null,queueFlight=null,queueCheckedAt=0;
  let liveAllowed=false,liveFlight=null,liveSession=null;
  const liveLabels={uz:{title:'Jonli ovozli suhbat',notice:'Faqat umumiy huquqiy savollar. Ovoz Google Gemini xizmatiga uzatiladi va bepul xizmatni yaxshilashda foydalanilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Sinov 2 daqiqagacha; yozuv va transkripsiya Yuristim tarixiga saqlanmaydi.',start:'Roziman, boshlash',stop:'Tugatish',mute:'Mikrofon',connecting:'Ulanmoqda…',listening:'Tinglayapman…',speaking:'Javob berilmoqda…',muted:'Mikrofon o‘chiq',stopped:'Suhbat tugadi',expired:'Sinov vaqti tugadi',error:'Ulanish amalga oshmadi',permission:'Mikrofon ruxsati berilmadi'},ru:{title:'Живой голосовой диалог',notice:'Только общие правовые вопросы. Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. До 2 минут; аудио и расшифровка не сохраняются в истории Yuristim.',start:'Согласен, начать',stop:'Завершить',mute:'Микрофон',connecting:'Подключение…',listening:'Слушаю…',speaking:'Отвечаю…',muted:'Микрофон выключен',stopped:'Диалог завершён',expired:'Время теста истекло',error:'Ошибка подключения',permission:'Нет доступа к микрофону'},en:{title:'Live Voice',notice:'General legal questions only. Audio is sent to Google Gemini and may be used to improve the free service. Do not disclose personal or confidential information. Up to 2 minutes; audio and transcripts are not saved in Yuristim history.',start:'Agree and start',stop:'End session',mute:'Microphone',connecting:'Connecting…',listening:'Listening…',speaking:'Speaking…',muted:'Microphone muted',stopped:'Session ended',expired:'Test time ended',error:'Connection failed',permission:'Microphone permission denied'}};
@@ -201,7 +232,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  function fresh(){if(busy)return;olderAvailable=olderLoading=false;openService('ai');loadingThread=false;epoch++;conversation=null;archivedThread=false;rows=[];files=[];textarea.value='';renderFiles();renderRows();report('');syncControls();if(dialog.open)dialog.close()}
  async function openThread(item){if(busy)return;const id=item.id;openService('ai');const version=++epoch;if(dialog.open)dialog.close();loadingThread=true;olderAvailable=olderLoading=false;conversation=null;rows=[];archivedThread=!!item.archived_at;mode='chat';files=[];textarea.value='';renderFiles();messages.replaceChildren(loadingSkeleton());syncControls();try{const d=await api('history',{conversation_id:id});if(disposed||version!==epoch)return;conversation=id;rows=d.messages;olderAvailable=rows.length===200;renderRows();report('')}catch(e){if(!disposed&&version===epoch){renderRows();report(e.message)}}finally{if(!disposed&&version===epoch){loadingThread=false;syncControls()}}}
  async function attach(){if(mode!=='work'){report('workOnly');return}const input=el('input');input.type='file';input.multiple=true;input.accept='.pdf,.docx,.txt,.md,.csv,.json';input.onchange=async()=>{const limits=status?.attachmentLimits||{count:3,bytes:5*1024*1024,text:90000};const selected=[...input.files];if(busy||mode!=='work')return;if(files.length+selected.length>limits.count||selected.some(f=>!isSupported(f.name)||f.size>limits.bytes)||selected.reduce((n,f)=>n+f.size,0)+files.reduce((n,f)=>n+f.size,0)>50*1024*1024){report('fileError');return}let total=files.reduce((n,f)=>n+f.text.length,0);busy=true;syncControls();report('loading');try{const batch=[];for(const f of selected){const text=await extractDocument(f,limits.text-total);total+=text.length;batch.push({name:f.name.replace(/[\r\n]/g,' '),text,size:f.size})}files.push(...batch);renderFiles();report('')}catch(e){report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}finally{busy=false;syncControls()}};input.click()}
- async function panel(kind){if(busy||disposed)return;stopAttachment();if(kind==='menu'){menu?.toggle();return}if(dialog.open)return;disposeProfile?.();disposeProfile=null;dialog.replaceChildren();dialog.classList.toggle('profile-dialog',kind==='profile');if(kind==='profile'){dialog.classList.toggle('profile-mini',platform==='mini');disposeProfile=mountProfile(dialog,{lang,api,auth:async(action,body)=>{const a=await token();const res=await fetch('/api/auth',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify({action,...body})});const d=await res.json().catch(()=>({}));if(!res.ok){if(d.code==='session_expired'&&!disposed)onSessionExpired?.();throw Error(d.code||'failed')}return d},onLanguage:applyLanguage,onTheme:applyTheme,onIdentity:updateIdentity,onLogout,onOpenJob:j=>{cache.invalidate();openThread({id:j.conversation_id,archived_at:j.ai_conversations?.archived_at})},onClose:()=>dialog.close(),localTheme:()=>{try{return localStorage.getItem('yuristim.theme')||'system'}catch{return 'system'}}});if(!dialog.open)dialog.showModal();dialog.querySelector('#profile-page-title')?.focus({preventScroll:true});return}const head=el('div','chat-panel-head'),title=el('h2','',t(kind==='privacy'?'privacy':'add'));title.id='chat-panel-title';title.tabIndex=-1;title.setAttribute('autofocus','');head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.append(head);dialog.setAttribute('aria-labelledby',title.id);dialog.showModal();title.focus({preventScroll:true});if(kind==='privacy')dialog.append(el('p','chat-privacy-copy',t('freeNotice')));
+ async function panel(kind){if(busy||disposed)return;stopAttachment();if(kind==='menu'){menu?.toggle();return}if(dialog.open)return;disposeProfile?.();disposeProfile=null;dialog.replaceChildren();dialog.classList.toggle('profile-dialog',kind==='profile');if(kind==='profile'){dialog.classList.toggle('profile-mini',platform==='mini');disposeProfile=mountProfile(dialog,{lang,api,auth:async(action,body)=>{const a=await token();const res=await fetch('/api/auth',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify({action,...body})});const d=await res.json().catch(()=>({}));if(!res.ok){if(d.code==='session_expired'&&!disposed)onSessionExpired?.();throw Error(d.code||'failed')}return d},onLanguage:applyLanguage,onTheme:applyTheme,onIdentity:updateIdentity,onLogout,onOpenJob:j=>{cache.invalidate();openThread({id:j.conversation_id,archived_at:j.ai_conversations?.archived_at})},onClose:()=>dialog.close(),localTheme:()=>{try{return localStorage.getItem('yuristim.theme')||'system'}catch{return 'system'}}});if(!dialog.open)dialog.showModal();dialog.querySelector('#profile-page-title')?.focus({preventScroll:true});return}const head=el('div','chat-panel-head'),title=el('h2','',t(kind==='privacy'?'privacy':'add'));title.id='chat-panel-title';title.tabIndex=-1;title.setAttribute('autofocus','');head.append(title,iconBtn('close',t('close'),()=>dialog.close()));dialog.append(head);dialog.setAttribute('aria-labelledby',title.id);dialog.showModal();title.focus({preventScroll:true});if(kind==='privacy'){dialog.append(el('p','chat-privacy-copy',t('freeNotice')));const a=el('a','notice-detail',t('details'));a.href='/ommaviyofferta';a.target='_blank';a.rel='noopener noreferrer';dialog.append(a)}
  }
  function applyLanguage(l){if(!W[l]||disposed)return;stopAttachment();lang=l;onLanguage?.(l);document.documentElement.lang=l;syncControls();renderRows();menu?.relabel();if(service!=='ai')openService(service)}
  function applyTheme(value){if(!['light','dark','system'].includes(value))value='system';try{localStorage.setItem('yuristim.theme',value)}catch{}if(value==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=value}
@@ -210,7 +241,8 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(busy||disposed||loadingThread||olderLoading||service!=='ai'||archivedThread||mode!=='chat'||!status?.modes?.find(x=>x.mode==='chat')?.enabled)return;
   const text=textarea.value.trim();if(!text||files.length||text.length>12000){report('context_too_long');return}
   const free=status.modes.find(x=>x.mode==='chat').free_preview===true;
-  if(free&&!acknowledgePreview())return;
+  if(free&&!(await acknowledgePreview()))return;
+  if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread)return;
   const identity=JSON.stringify([conversation,text,mode,lang,canary]);
   const id=queueDraft?.identity===identity?queueDraft.id:crypto.randomUUID();queueDraft={identity,id};
   busy=true;report('');syncControls();
@@ -225,7 +257,8 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  async function sendQuestion(regenerate){
   if(busy||olderLoading||loadingThread||disposed||service!=='ai'||archivedThread||!status?.modes?.find(x=>x.mode===mode)?.enabled)return;
   if(regenerate&&!conversation)return;
-  const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;if(free&&!acknowledgePreview())return;
+  const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;if(free&&!(await acknowledgePreview()))return;
+  if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread)return;
   let text=textarea.value.trim();const mediaIds=regenerate?[]:files.filter(f=>f.attachmentId).map(f=>f.attachmentId),textFiles=files.filter(f=>!f.attachmentId);if(mediaIds.length&&(!analysisCapability||mode!=='work')){report('provider_unconfigured');return}if(!regenerate&&textFiles.length){text+='\n\n'+textFiles.map(f=>'[FILE: '+f.name+']\n'+f.text+'\n[/FILE]').join('\n\n')}
   if(!regenerate&&(!text||text.length>(mode==='work'?100000:12000))){report('context_too_long');return}
   const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();active={id,controller};busy=true;stopRequested=false;report('');
@@ -248,5 +281,5 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  menu=mountMenu(shell,{lang:()=>lang,api,onNew:fresh,onOpen:openThread,onService:openService,isBusy:()=>busy,isSelected:k=>service===k,onMutation:(row,op)=>{if(row.id===conversation){if(op==='delete')fresh();else if(op==='archive'||op==='restore'){archivedThread=op==='archive';syncControls()}}}});
  const entry=new URLSearchParams(location.search).get('service');if(['lawyer','research','services','campus'].includes(entry)){openService(entry);const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}else if(entry==='work'){setMode('work');const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}
  renderRows();syncControls();if(bootFlight)bootFlight.then(()=>{if(!disposed&&!status)refreshStatus()});
- return ()=>{disposed=true;liveSession?.close();uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
+ return ()=>{disposed=true;if(noticeDialog.open)noticeDialog.close();liveSession?.close();uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
 }

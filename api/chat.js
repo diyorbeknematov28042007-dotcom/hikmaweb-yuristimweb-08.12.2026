@@ -18,7 +18,7 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
  const b=req.body||{},action=b.action;
- const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs','bot_cancel'].includes(action);
+ const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs','bot_cancel','bot_notice_status','bot_notice_ack','bot_notice_revoke'].includes(action);
  const a=db();
  try{
   if(action==='ops_check'){
@@ -47,6 +47,23 @@ export default async function handler(req,res){
    return res.json(await cleanupAttachments(a));
   }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(['notice_status','notice_ack','notice_revoke','bot_notice_status','bot_notice_ack','bot_notice_revoke'].includes(action)){
+   const op=action.replace(/^bot_/,'');
+   await limit(a,user,op,op==='notice_status'?60:10);
+   const version='free_ai_notice_v2';
+   if(op==='notice_ack'){
+    if(b.version!==version||b.confirm!==true)throw new GatewayError('invalid_request',400);
+    const q=await a.from('preview_notice_ack').upsert({user_id:user,notice_version:version},{onConflict:'user_id',ignoreDuplicates:true});
+    if(q.error)throw new GatewayError('database_error',503);
+   }else if(op==='notice_revoke'){
+    if(b.confirm!==true)throw new GatewayError('invalid_request',400);
+    const q=await a.from('preview_notice_ack').delete().eq('user_id',user);
+    if(q.error)throw new GatewayError('database_error',503);
+   }
+   const q=await a.from('preview_notice_ack').select('notice_version').eq('user_id',user).maybeSingle();
+   if(q.error)throw new GatewayError('database_error',503);
+   return res.json({version,acknowledged:q.data?.notice_version===version});
+  }
   if(action==='live_capability'){
    await limit(a,user,'live_capability',12);
    try{await authorizeLive(a,user);return res.json({enabled:true})}catch{return res.json({enabled:false})}
