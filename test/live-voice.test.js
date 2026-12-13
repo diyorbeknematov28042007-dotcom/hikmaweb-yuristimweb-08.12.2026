@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveEnabled,liveTokenRequest,issueLiveToken,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
+import {liveEnabled,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
 import {liveSocketUrl,pcmBase64,decodePCM,liveSetup} from '../live-voice.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_CANARY_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
+const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
 test('live pilot disabled by default, requires separate verified free project and fixed model',()=>{
  assert.equal(liveEnabled({}),false);assert.equal(liveEnabled(env),true);assert.equal(liveEnabled({...env,GEMINI_LIVE_MODEL:'other'}),false);assert.equal(liveEnabled({...env,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
  const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.liveConnectConstraints.model,'models/'+LIVE_MODEL);assert.deepEqual(req.liveConnectConstraints.config.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
@@ -14,7 +14,7 @@ test('token issuance requires consent, global and account limits, never returns 
  const fetcher=async(url,opts)=>{assert.match(url,/\/v1beta\/auth_tokens$/);assert.equal(opts.headers['x-goog-api-key'],'test-key');assert.equal(JSON.parse(opts.body).uses,1);return Response.json({name:'auth_tokens/testtoken123456'})};
  await assert.rejects(issueLiveToken(a,'u',{lang:'uz'},{env,clock,authorize,fetcher}),{code:'live_consent_required'});assert.equal(calls.length,0);
  const g=await issueLiveToken(a,'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher});
- assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:global');assert.equal(calls[1].p_bucket,'live-voice:user:u');assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
+ assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:user:u');assert.equal(calls[1].p_bucket,'live-voice:global');assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
  assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);
  await assert.rejects(issueLiveToken({rpc:async()=>({data:false})},'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher:()=>{throw Error('unexpected fetch')}}),{code:'rate_limited'});
 });
@@ -32,4 +32,13 @@ test('audio worklet downsampling emits 100 ms at 48 and 44.1 kHz',()=>{
   assert.equal(sent.length,1);assert.equal(sent[0].byteLength,3200);assert.equal(new DataView(sent[0]).getInt16(0,true),16384);
   w.port.onmessage({data:false});w.process([[samples]],[[new Float32Array(128)]]);assert.equal(sent.length,1);
  }
+});
+
+test('ordinary onboarded accounts qualify without an administrator role; incomplete or missing profiles do not',async()=>{
+ const user='11111111-1111-4111-8111-111111111111';
+ const db=data=>({from:table=>{assert.equal(table,'profiles');return {select:fields=>{assert.equal(fields,'id,onboarding_completed');return {eq:(key,value)=>{assert.equal(key,'id');assert.equal(value,user);return {maybeSingle:async()=>({data})}}}}}}});
+ assert.equal(await authorizeLive(db({id:user,onboarding_completed:true}),user,{env}),true);
+ await assert.rejects(authorizeLive(db({id:user,onboarding_completed:false}),user,{env}),{code:'unauthorized'});
+ await assert.rejects(authorizeLive(db(null),user,{env}),{code:'unauthorized'});
+ await assert.rejects(authorizeLive(db({id:user,onboarding_completed:true}),user,{env:{}}),{code:'live_unavailable'});
 });
