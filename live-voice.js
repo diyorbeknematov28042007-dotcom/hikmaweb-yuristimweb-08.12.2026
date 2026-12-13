@@ -18,8 +18,8 @@ export function decodePCM(data){
 }
 export function liveSetup(grant){
  const c=grant.setup;
- if(!c||!Array.isArray(c.responseModalities)||c.responseModalities.length!==1||c.responseModalities[0]!=='AUDIO'||typeof c.systemInstruction?.parts?.[0]?.text!=='string')throw Error('live_invalid');
- return {setup:{model:'models/'+LIVE_MODEL,responseModalities:['AUDIO'],systemInstruction:c.systemInstruction,inputAudioTranscription:{},outputAudioTranscription:{}}};
+ if(!c||c.model!=='models/'+LIVE_MODEL||!Array.isArray(c.generationConfig?.responseModalities)||c.generationConfig.responseModalities.length!==1||c.generationConfig.responseModalities[0]!=='AUDIO'||typeof c.systemInstruction?.parts?.[0]?.text!=='string')throw Error('live_invalid');
+ return {setup:{model:'models/'+LIVE_MODEL,generationConfig:{responseModalities:['AUDIO']},systemInstruction:c.systemInstruction,inputAudioTranscription:{},outputAudioTranscription:{}}};
 }
 export function supportedLive(){
  return Boolean(navigator.mediaDevices?.getUserMedia&&(window.AudioContext||window.webkitAudioContext)&&window.AudioWorkletNode&&window.WebSocket);
@@ -41,7 +41,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  function send(data){
   if(closed||socket?.readyState!==WebSocket.OPEN)return;
   if(socket.bufferedAmount>256000){close('error');return}
-  socket.send(JSON.stringify(data));
+  try{socket.send(JSON.stringify(data))}catch{close('error')}
  }
  function play(data,mime){
   if(closed||!ctx)return;if(typeof mime!=='string'||!/^audio\/pcm(?:;rate=24000)?$/.test(mime))throw Error('live_audio_invalid');
@@ -67,6 +67,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
   if(closed||started)return;started=true;onState('connecting');
   try{
    if(!supportedLive())throw Error('live_unsupported');
+   document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',hide);if(document.hidden){close();return}
    // Create/resume audio context directly from user gesture; permission before token issuance.
    const A=window.AudioContext||window.webkitAudioContext;ctx=new A();await ctx.resume();
    if(closed)return;
@@ -80,10 +81,10 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    connectTimer=setTimeout(()=>close('error'),12000);
    socket.onopen=()=>{if(!closed)send(setup)};
    socket.onmessage=e=>{messages=messages.then(()=>receive(e)).catch(()=>close('error'))};
-   socket.onerror=()=>close('error');socket.onclose=()=>close('stopped');
-   document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',hide);if(document.hidden){close();return}
+   socket.onerror=()=>close('error');socket.onclose=()=>close(ready?'stopped':'error');
+   if(document.hidden){close();return}
    const tick=()=>{const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));onSeconds(seconds);if(!seconds)close('expired')};timer=setInterval(tick,250);tick();
-  }catch(e){close(e?.name==='NotAllowedError'?'permission':'error')}
+  }catch(e){close(e?.name==='NotAllowedError'?'permission':e?.message==='rate_limited'?'limit':e?.message==='live_unavailable'?'unavailable':'error')}
  }
  function toggleMute(){
   if(closed||!ready)return muted;muted=!muted;stream?.getAudioTracks().forEach(t=>{t.enabled=!muted});worklet?.port.postMessage(!muted);
