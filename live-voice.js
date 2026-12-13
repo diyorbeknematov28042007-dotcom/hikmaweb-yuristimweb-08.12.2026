@@ -94,7 +94,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    socket.onerror=()=>close('error');socket.onclose=()=>close(ready?'stopped':'error');
    if(document.hidden){close();return}
    const tick=()=>{const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));onSeconds(seconds);if(!seconds)close('expired')};timer=setInterval(tick,250);tick();
-  }catch(e){close(e?.name==='NotAllowedError'?'permission':e?.message==='rate_limited'?'limit':e?.message==='live_unavailable'?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
+  }catch(e){close(e?.name==='NotAllowedError'?'permission':e?.message==='rate_limited'?'limit':e?.message==='live_provider_limit'?'providerLimit':e?.message==='live_unavailable'?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
  }
  function toggleMute(){
   if(closed||!ready)return muted;muted=!muted;stream?.getAudioTracks().forEach(t=>{t.enabled=!muted});worklet?.port.postMessage(!muted);
