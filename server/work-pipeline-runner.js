@@ -1,5 +1,5 @@
 import {GatewayError,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
-import {retrieveOfficialArticle} from './live-article.js';
+import {retrieveLiveLegalSources} from './live-legal-search.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,admissionTokens,feedback,release} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
@@ -25,7 +25,7 @@ export function workStepInput(j,config,sources=[]){
 }
 // No caller-supplied user identity or step data. A service-only claim supplies them.
 // Intentionally not registered with the production scheduler. Explicit environment flag AND database flags required.
-export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now,retrieveSources=retrieveOfficialArticle}={}){
+export async function drainWorkStep(a,{env=process.env,stream=providerStream,admission=admit,report=feedback,releaseSlot=release,watch=watchCancellation,clock=Date.now,retrieveSources=retrieveLiveLegalSources}={}){
  if(env.WORK_PIPELINE_EXECUTOR_ENABLED!=='true')return {state:'disabled'};
  const config=read(await a.from('ai_modes').select('*').eq('mode','work').single());
  if(!config?.enabled||config.free_preview||config.provider!=='openai'||!config.model||!env.OPENAI_API_KEY)return {state:'disabled'};

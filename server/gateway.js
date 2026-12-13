@@ -1,7 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream} from './providers.js';
-import {retrieveOfficialArticle} from './live-article.js';
+import {retrieveLiveLegalSources} from './live-legal-search.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
 import {watchCancellation} from './cancellation.js';
@@ -44,7 +44,7 @@ export async function authorizeBudget(a,user,requestId,attempt){
  if(q.error||q.data!=='allowed')throw new GatewayError(q.data==='limit'?'budget_limit':'budget_unavailable',503);
 }
 export function containsPreviewPrivateData(text){return /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[A-Z]{2}\s*\d{7}\b|\b\d{7,}\b|\+\d[\d\s()-]{7,}|\b(?:jshshir|pinfl|passport|pasport|пароль|password)\b)/iu.test(text)}
-export async function runGeneration(a,user,body,platform,emit,signal,{durable=false,retrieveSources=retrieveOfficialArticle}={}){
+export async function runGeneration(a,user,body,platform,emit,signal,{durable=false,retrieveSources=retrieveLiveLegalSources}={}){
  const mode=platform==='bot'?'chat':body.mode;
  if(!validMode(mode,platform))throw new GatewayError('invalid_mode');
  if(platform==='bot'&&body.mode&&body.mode!=='chat')throw new GatewayError('invalid_mode');
@@ -74,8 +74,8 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(regenerate&&!preview){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  if(preview&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
  let sources=[];
- // Preview may fetch fixed public document URLs; never forward case facts to a search engine.
- const retrieve=preview?retrieveOfficialArticle:retrieveSources;
+ // Both modes retrieve public evidence; the adapter never forwards raw case facts or files.
+ const retrieve=preview?retrieveLiveLegalSources:retrieveSources;
  if(typeof retrieve==='function'){
   try{sources=normalizeLiveSources(await retrieve({question:text,lang:body.lang,signal}))}catch{/* Unavailable evidence is not verification. */}
  }
