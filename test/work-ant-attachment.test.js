@@ -1,24 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {attachmentGeometry} from '../chat-ui.js';
-test('attachment bottom follows composer rather than the header or viewport center',()=>{
- assert.deepEqual(attachmentGeometry({top:720,left:12,width:366},{top:0,left:0,width:390,layoutHeight:844,safeTop:142}),{bottom:132,left:12,width:366,maxHeight:562});
- assert.deepEqual(attachmentGeometry({top:390,left:12,width:366},{top:0,left:0,width:390,layoutHeight:844,safeTop:142}),{bottom:462,left:12,width:366,maxHeight:232});
+const file=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+test('attachment menu expands within the composer, not a modal, and cleans up listeners',()=>{
+ const ui=file('chat-ui.js'),css=file('chat.css');
+ assert.match(ui,/composer.append\(options,fileRow,controls\)/);
+ assert.match(ui,/options.hidden=false/);
+ assert.match(ui,/options.hidden=true/);
+ assert.match(ui,/add.innerHTML=svg\('close'\)/);
+ assert.match(ui,/add.setAttribute\('aria-expanded','true'\)/);
+ assert.match(ui,/document.removeEventListener\('pointerdown',outsideAttachment,true\)/);
+ assert.match(ui,/document.removeEventListener\('keydown',escapeAttachment\)/);
+ assert.doesNotMatch(ui,/attachment-dialog|attachmentGeometry|positionAttachment/);
+ assert.match(css,/\.chat-composer\.attachment-expanded\{[^}]*color-mix/);
+ assert.match(css,/\.inline-attachment-options\[hidden\]\{display:none!important\}/);
+ assert.doesNotMatch(css,/attachment-dialog::backdrop/);
 });
-test('desktop attachment stays within composer and visual viewport',()=>{
- assert.deepEqual(attachmentGeometry({top:640,left:304,width:800},{top:0,left:0,width:1280,layoutHeight:800,safeTop:100}),{bottom:168,left:494,width:420,maxHeight:524});
- assert.equal(attachmentGeometry({top:80,left:8,width:300},{top:100,left:0,width:320,layoutHeight:600,safeTop:100}).maxHeight,0);
+test('image option is clearly unavailable and cannot initiate an upload',()=>{
+ const ui=file('chat-ui.js');
+ assert.match(ui,/attachmentAction\('image',t\('image'\),t\('soon'\),\(\)=>explain\(t\('imageSoon'\)\)\)/);
+ assert.doesNotMatch(ui,/accept\s*=\s*['"]image\//);
 });
 test('attachment redesign retains current file extraction, document action and server gated queue',()=>{
- const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8');
+ const ui=file('chat-ui.js');
  assert.match(ui,/async function attach\(\)\{if\(mode!=='work'\)/);
  assert.match(ui,/await extractDocument\(f,limits.text-total\)/);
  assert.match(ui,/textarea.value=t\('documentPrompt'\)\+textarea.value/);
- assert.match(ui,/if\(d.canary\|\|d.enabled\)marker.append/);
- assert.match(ui,/submitQueued\(d.canary===true\)/);
- assert.match(ui,/window.visualViewport\?\.removeEventListener\('resize',scheduleAttachment\)/);
- assert.match(ui,/attachmentObserver\?\.disconnect\(\)/);
+ assert.match(ui,/queueAccess&&\(queueAccess.canary\|\|queueAccess.enabled\)/);
+ assert.match(ui,/submitQueued\(canary\)/);
+ assert.match(ui,/queueAccess=\{canary:d.canary===true,enabled:d.enabled===true\}/);
  assert.match(ui,/art.innerHTML=workAntArt/);
  assert.match(ui,/unavailable=!inService&&mode==='work'&&!status\?\.modes/);
 });
