@@ -38,7 +38,27 @@ export function selectSources(rows,question,now=Date.now()){
  return rows.filter(s=>s.active&&/^https:\/\/(www\.)?lex\.uz\//.test(s.official_url)&&Number.isFinite(Date.parse(s.verified_at))&&Date.parse(s.verified_at)<=now&&now-Date.parse(s.verified_at)<30*864e5)
  .map(s=>({s,score:words.reduce((a,w)=>a+((s.title+' '+s.article+' '+s.excerpt).toLowerCase().includes(w)?1:0),0)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,3).map(x=>({...x.s,excerpt:x.s.excerpt.slice(0,3500)}));
 }
-export async function* providerStream(config,messages,prompt,signal,fetcher=fetch){
+// Native media payload is constructed only by the server's authorized one-time image claim.
+export function openAIInput(messages,imageMessage=null){
+ const input=messages.map(m=>({role:m.role,content:m.content}));
+ if(imageMessage!==null){
+  const last=input.at(-1);
+  if(!last||last.role!=='user'||imageMessage.role!=='user'||!Array.isArray(imageMessage.content)||imageMessage.content[0]?.type!=='input_text'||imageMessage.content[0]?.text!==last.content||imageMessage.content.length<2||imageMessage.content.length>4||imageMessage.content.slice(1).some(p=>p.type!=='input_image'||p.detail!=='high'||typeof p.image_url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,/.test(p.image_url)))throw new GatewayError('attachment_invalid',400);
+  input[input.length-1]=imageMessage;
+ }
+ return input;
+}
+export async function verifyOpenAIImageTokens(config,messages,prompt,imageMessage,signal,fetcher=fetch){
+ if(config.provider!=='openai'||config.mode!=='work'||config.free_preview!==false||!process.env.OPENAI_API_KEY)throw new GatewayError('attachment_provider_disabled',503);
+ const response=await fetcher('https://api.openai.com/v1/responses/input_tokens',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model:config.model,instructions:prompt,input:openAIInput(messages,imageMessage),truncation:'disabled'}),signal});
+ if(!response.ok)throw new GatewayError('attachment_token_check_failed',502);
+ const data=await response.json().catch(()=>null),n=data?.input_tokens;
+ if(!Number.isSafeInteger(n)||n<1)throw new GatewayError('attachment_token_check_failed',502);
+ if(n>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
+ return n;
+}
+export async function* providerStream(config,messages,prompt,signal,fetcher=fetch,{imageMessage=null}={}){
+ if(imageMessage!==null&&(config.provider!=='openai'||config.mode!=='work'||config.free_preview!==false))throw new GatewayError('attachment_provider_disabled',503);
  const model=config.model;
  if(typeof model!=='string'||!/^[-\w.:]{1,100}$/.test(model))throw new GatewayError('model_unconfigured',503);
  let response;
@@ -47,7 +67,7 @@ export async function* providerStream(config,messages,prompt,signal,fetcher=fetc
   response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:config.max_output_tokens,candidateCount:1}}),signal});
  }else if(config.provider==='openai'){
   if(!process.env.OPENAI_API_KEY)throw new GatewayError('provider_unconfigured',503);
-  response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model,instructions:prompt,input:messages.map(m=>({role:m.role,content:m.content})),stream:true,store:false,max_output_tokens:config.max_output_tokens,truncation:'disabled'}),signal});
+  response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model,instructions:prompt,input:openAIInput(messages,imageMessage),stream:true,store:false,max_output_tokens:config.max_output_tokens,truncation:'disabled'}),signal});
  }else throw new GatewayError('provider_unconfigured',503);
  if(!response.ok){
   const status=response.status,after=response.headers.get('retry-after');

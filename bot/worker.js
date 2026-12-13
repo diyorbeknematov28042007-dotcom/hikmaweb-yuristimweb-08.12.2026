@@ -12,7 +12,9 @@ async function backend(env,path,data){const secret=path==='/api/chat'?env.BOT_GA
 const serviceUrl=(url,service)=>{const u=new URL(url);u.searchParams.set('service',service);return u.href};
 const menu=(t,url)=>({inline_keyboard:[[{text:'💬 '+t.chat,callback_data:'ai'},{text:'➕ '+t.new,callback_data:'new'}],[{text:'⚖️ '+t.lawyer,callback_data:'lawyer'}],[{text:'🔎 '+t.research,callback_data:'research'},{text:'📋 '+t.services,callback_data:'services'}],[{text:'🎓 Yuristim Campus',web_app:{url:serviceUrl(url,'campus')}}],[{text:'✦ '+t.work,callback_data:'work'}],[{text:t.open,web_app:{url}}]]});
 export default {async scheduled(event,env,ctx){
- const results=await Promise.allSettled([backend(env,'/api/chat',{action:'bot_drain'}),backend(env,'/api/chat',{action:'ops_alert_drain'}),backend(env,'/api/chat',{action:'workspace_drain'})]);
+ const operations=[backend(env,'/api/chat',{action:'bot_drain'}),backend(env,'/api/chat',{action:'ops_alert_drain'}),backend(env,'/api/chat',{action:'workspace_drain'})];
+ if(env.ATTACHMENTS_CLEANUP_ENABLED==='true')operations.push(backend(env,'/api/chat',{action:'attachment_cleanup'}).then(q=>{if(!q.ok||q.data?.state!=='processed'||q.data?.failed>0)throw Error('attachment cleanup failed');return q}));
+ const results=await Promise.allSettled(operations);
  if(results.some(q=>q.status==='rejected'||!q.value.ok))throw Error('scheduled backend operation failed');
 },async fetch(request,env){
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});

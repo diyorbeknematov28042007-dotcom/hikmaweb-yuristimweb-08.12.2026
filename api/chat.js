@@ -8,6 +8,9 @@ import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
+import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
+import {visionConfigured} from '../server/image-analysis.js';
+import {authorizeLive,issueLiveToken} from '../server/live-voice.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -39,8 +42,30 @@ export default async function handler(req,res){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    return res.json(await drainBotJob(a));
   }
+  if(action==='attachment_cleanup'){
+   if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
+   return res.json(await cleanupAttachments(a));
+  }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='live_capability'){
+   await limit(a,user,'live_capability',12);
+   try{await authorizeLive(a,user);return res.json({enabled:true})}catch{return res.json({enabled:false})}
+  }
+  if(action==='live_token'){
+   await limit(a,user,'live_token',3);
+   return res.json(await issueLiveToken(a,user,b));
+  }
+  if(action==='attachment_capability'){
+   await limit(a,user,'attachment_capability',12);
+   try{const limits=await authorizeAttachmentPilot(a,user);const q=await a.from('ai_modes').select('*').eq('mode','work').single();return res.json({upload_test:true,image_analysis:!q.error&&visionConfigured(q.data),limits})}
+   catch{return res.json({upload_test:false})}
+  }
+  if(action==='attachment_reserve'||action==='attachment_confirm'){
+   await limit(a,user,'attachment_upload',6);
+   return res.json(action==='attachment_reserve'?await reserveUpload(a,user,b):await confirmUpload(a,user,b.attachment_id));
+  }
   if(action==='bot_enqueue'){
+   if(b.attachment_ids!==undefined)throw new GatewayError('attachment_provider_disabled',403);
    await limit(a,user,'bot_enqueue',12);
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
    if(containsPreviewPrivateData(b.text))return res.json({state:'private'});
@@ -64,6 +89,7 @@ export default async function handler(req,res){
    return res.json({jobs:q.data});
   }
   if(action==='workspace_enqueue'){
+   if(b.attachment_ids!==undefined)throw new GatewayError('attachment_provider_disabled',403);
    const canary=b.canary===true;
    if(canary){
     const owner=await a.from('profiles').select('telegram_id').eq('id',user).single();

@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {liveEnabled,liveKey,liveTokenRequest,issueLiveToken,authorizeLive,LIVE_MODEL,LIVE_CONSENT} from '../server/live-voice.js';
+import {liveSocketUrl,pcmBase64,decodePCM,liveSetup} from '../live-voice.js';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
+test('live pilot disabled by default, requires verified free project and fixed model',()=>{
+ assert.equal(liveEnabled({}),false);assert.equal(liveEnabled(env),true);assert.equal(liveEnabled({...env,GEMINI_LIVE_MODEL:'other'}),false);assert.equal(liveEnabled({...env,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
+ const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.liveConnectConstraints.model,'models/'+LIVE_MODEL);assert.deepEqual(req.liveConnectConstraints.config.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
+});
+test('token issuance requires consent, global and account limits, never returns permanent key',async()=>{
+ const calls=[];const a={rpc:async(name,args)=>{calls.push(args);return {data:true}}};const authorize=async()=>true;
+ const fetcher=async(url,opts)=>{assert.match(url,/\/v1beta\/auth_tokens$/);assert.equal(opts.headers['x-goog-api-key'],'test-key');assert.equal(JSON.parse(opts.body).uses,1);return Response.json({name:'auth_tokens/testtoken123456'})};
+ await assert.rejects(issueLiveToken(a,'u',{lang:'uz'},{env,clock,authorize,fetcher}),{code:'live_consent_required'});assert.equal(calls.length,0);
+ const g=await issueLiveToken(a,'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher});
+ assert.equal(calls.length,2);assert.equal(calls[0].p_bucket,'live-voice:user:u');assert.equal(calls[1].p_bucket,'live-voice:global');assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
+ assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);
+ await assert.rejects(issueLiveToken({rpc:async()=>({data:false})},'u',{lang:'uz',consent:LIVE_CONSENT},{env,clock,authorize,fetcher:()=>{throw Error('unexpected fetch')}}),{code:'rate_limited'});
+});
+test('reject permanent or expired browser token; PCM roundtrip uses signed little endian',()=>{
+ const grant={model:LIVE_MODEL,seconds:120,expires_at:new Date(now+120000).toISOString(),token:'auth_tokens/testtoken123456'};assert.throws(()=>liveSocketUrl({...grant,token:'AIzaPermanent'},now));assert.throws(()=>liveSocketUrl(grant,now+120000));
+ const bytes=new ArrayBuffer(3200),d=new DataView(bytes);d.setInt16(0,-32768,true);d.setInt16(2,16384,true);const samples=decodePCM(pcmBase64(bytes));assert.equal(samples.length,1600);assert.equal(samples[0],-1);assert.equal(samples[1],.5);assert.throws(()=>decodePCM('a'));assert.throws(()=>pcmBase64(new ArrayBuffer(2)));
+});
+test('audio worklet downsampling emits 100 ms at 48 and 44.1 kHz',()=>{
+ const code=readFileSync(new URL('../live-pcm-worklet.js',import.meta.url),'utf8');
+ for(const rate of [48000,44100]){
+  const sent=[];let Worklet;
+  const context={sampleRate:rate,AudioWorkletProcessor:class{constructor(){this.port={postMessage:b=>sent.push(b)}}},registerProcessor:(name,klass)=>{assert.equal(name,'yuristim-pcm');Worklet=klass}};
+  vm.runInNewContext(code,context);const w=new Worklet();const samples=new Float32Array(rate/10).fill(.5);
+  for(let i=0;i<samples.length;i+=128)w.process([[samples.slice(i,i+128)]],[[new Float32Array(128)]]);
+  assert.equal(sent.length,1);assert.equal(sent[0].byteLength,3200);assert.equal(new DataView(sent[0]).getInt16(0,true),16384);
+  w.port.onmessage({data:false});w.process([[samples]],[[new Float32Array(128)]]);assert.equal(sent.length,1);
+ }
+});
+
+test('ordinary onboarded accounts qualify without an administrator role; incomplete or missing profiles do not',async()=>{
+ const user='11111111-1111-4111-8111-111111111111';
+ const db=data=>({from:table=>{assert.equal(table,'profiles');return {select:fields=>{assert.equal(fields,'id,onboarding_completed');return {eq:(key,value)=>{assert.equal(key,'id');assert.equal(value,user);return {maybeSingle:async()=>({data})}}}}}}});
+ assert.equal(await authorizeLive(db({id:user,onboarding_completed:true}),user,{env}),true);
+ await assert.rejects(authorizeLive(db({id:user,onboarding_completed:false}),user,{env}),{code:'unauthorized'});
+ await assert.rejects(authorizeLive(db(null),user,{env}),{code:'unauthorized'});
+ await assert.rejects(authorizeLive(db({id:user,onboarding_completed:true}),user,{env:{}}),{code:'live_unavailable'});
+});
+
+test('existing chat Gemini key works for Live token issuance without a second key',async()=>{
+ const shared={...env,GEMINI_LIVE_API_KEY:undefined,GEMINI_API_KEY:'mock-shared-key'};
+ assert.equal(liveKey(shared),'mock-shared-key');assert.equal(liveEnabled(shared),true);
+ assert.equal(liveKey({...shared,GEMINI_LIVE_API_KEY:'mock-dedicated-key'}),'mock-dedicated-key');
+ assert.equal(liveEnabled({...shared,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
+ assert.equal(liveEnabled({...shared,GEMINI_API_KEY:undefined}),false);
+ const g=await issueLiveToken({rpc:async()=>({data:true})},'u',{lang:'uz',consent:LIVE_CONSENT},{env:shared,clock,authorize:async()=>true,fetcher:async(url,opts)=>{assert.equal(opts.headers['x-goog-api-key'],'mock-shared-key');return Response.json({name:'auth_tokens/testtoken123456'})}});
+ assert.ok(!JSON.stringify(g).includes('mock-shared-key'));
+});

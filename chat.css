@@ -410,3 +410,19 @@ textarea.campus-input{resize:vertical;min-height:110px}
 @media(prefers-reduced-motion:reduce){.inline-attachment-options,.chat-controls .chat-icon[aria-expanded=true] svg{animation:none}}
 @media(max-height:430px){.chat-work-pending{gap:6px;padding-block:6px}.chat-work-pending .chat-work-art{width:98px}.chat-work-pending h1{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.work-ant-body,.ant-case,.ant-leg-one,.ant-leg-two{animation:none}}
+
+/* Private upload pilot — visible only after server authorization. */
+.attachment-test-picker{width:100%;max-width:100%;font-size:14px;color:var(--fg);margin:8px 0}
+.attachment-test-preview{display:block;max-width:100%;max-height:160px;object-fit:contain;border-radius:12px;margin:8px auto}
+.attachment-test-progress{width:100%;height:8px;accent-color:var(--brand);margin:8px 0}
+.attachment-test-status{font-size:13px;color:var(--muted);line-height:1.45}
+.attachment-test-preview[hidden],.attachment-test-progress[hidden]{display:none!important}
+
+/* Live Voice canary: accessible mobile controls, no audio recording persistence. */
+.live-voice-orb{display:grid;place-items:center;width:106px;height:106px;border-radius:50%;margin:20px auto 10px;background:var(--brand,#00865f);color:white;box-shadow:0 0 0 12px color-mix(in srgb,#00865f 12%,transparent)}
+.live-voice-orb svg{width:40px;height:40px}
+.live-voice-orb[data-state="muted"]{opacity:.55}
+.live-voice-orb[data-state="speaking"]{box-shadow:0 0 0 18px color-mix(in srgb,#00865f 20%,transparent)}
+.live-voice-state,.live-voice-seconds{text-align:center;font-variant-numeric:tabular-nums}
+.live-voice-transcript{max-height:160px;overflow:auto;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.live-voice-transcript p{margin:6px 0}
