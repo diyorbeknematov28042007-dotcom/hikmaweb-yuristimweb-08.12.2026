@@ -5,8 +5,9 @@ export const LIVE_SECONDS=120;
 export const LIVE_CONSENT='public_voice_v1';
 const endpoint='https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const fail=(code,status=400)=>{throw new GatewayError(code,status)};
+export function liveKey(env=process.env){return env.GEMINI_LIVE_API_KEY?.trim()||env.GEMINI_API_KEY?.trim()||''}
 export function liveEnabled(env=process.env){
- return env.LIVE_VOICE_ENABLED==='true'&&env.LIVE_VOICE_FREE_TIER_VERIFIED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(env.GEMINI_LIVE_API_KEY);
+ return env.LIVE_VOICE_ENABLED==='true'&&env.LIVE_VOICE_FREE_TIER_VERIFIED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(liveKey(env));
 }
 export function liveInstruction(lang){
  const language={uz:'Uzbek',ru:'Russian',en:'English'}[lang];
@@ -37,7 +38,7 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  await rate(a,'live-voice:global',3,600);
  const now=clock(),payload=liveTokenRequest(body.lang,now);
  let r;
- try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_LIVE_API_KEY},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
+ try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
  if(!r.ok)fail(r.status===429?'rate_limited':'live_unavailable',r.status===429?429:502);
  const data=await r.json().catch(()=>null);
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
