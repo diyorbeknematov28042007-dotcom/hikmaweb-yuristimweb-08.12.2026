@@ -10,6 +10,7 @@ import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
+import {authorizeLive,issueLiveToken} from '../server/live-voice.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -46,6 +47,14 @@ export default async function handler(req,res){
    return res.json(await cleanupAttachments(a));
   }
   const p=await getProfile(a,req,b,bot),user=p.id;
+  if(action==='live_capability'){
+   await limit(a,user,'live_capability',12);
+   try{await authorizeLive(a,user);return res.json({enabled:true})}catch{return res.json({enabled:false})}
+  }
+  if(action==='live_token'){
+   await limit(a,user,'live_token',3);
+   return res.json(await issueLiveToken(a,user,b));
+  }
   if(action==='attachment_capability'){
    await limit(a,user,'attachment_capability',12);
    try{const limits=await authorizeAttachmentPilot(a,user);const q=await a.from('ai_modes').select('*').eq('mode','work').single();return res.json({upload_test:true,image_analysis:!q.error&&visionConfigured(q.data),limits})}
