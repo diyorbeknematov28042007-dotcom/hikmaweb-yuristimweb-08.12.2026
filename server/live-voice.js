@@ -1,13 +1,12 @@
-// Administrator-only Gemini Live pilot. Separate from text generation and the credit ledger.
+// All authenticated, onboarded accounts may use the free-tier Gemini Live pilot. Separate from text generation and the credit ledger.
 import {GatewayError} from './providers.js';
-import {isOpsAdmin} from './ops-alerts.js';
 export const LIVE_MODEL='gemini-3.8-live';
 export const LIVE_SECONDS=120;
 export const LIVE_CONSENT='public_voice_v1';
 const endpoint='https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const fail=(code,status=400)=>{throw new GatewayError(code,status)};
 export function liveEnabled(env=process.env){
- return env.LIVE_VOICE_CANARY_ENABLED==='true'&&env.LIVE_VOICE_FREE_TIER_VERIFIED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(env.GEMINI_LIVE_API_KEY);
+ return env.LIVE_VOICE_ENABLED==='true'&&env.LIVE_VOICE_FREE_TIER_VERIFIED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(env.GEMINI_LIVE_API_KEY);
 }
 export function liveInstruction(lang){
  const language={uz:'Uzbek',ru:'Russian',en:'English'}[lang];
@@ -19,9 +18,10 @@ export function liveTokenRequest(lang,now=Date.now()){
 }
 export async function authorizeLive(a,user,{env=process.env}={}){
  if(!liveEnabled(env))fail('live_unavailable',503);
- const r=await a.from('profiles').select('telegram_id').eq('id',user).single();
+ if(typeof user!=='string'||!/^[-0-9a-f]{36}$/i.test(user))fail('unauthorized',403);
+ const r=await a.from('profiles').select('id,onboarding_completed').eq('id',user).maybeSingle();
  if(r.error)fail('database_error',503);
- if(!isOpsAdmin(Number(r.data?.telegram_id),env))fail('unauthorized',403);
+ if(r.data?.id!==user||r.data.onboarding_completed!==true)fail('unauthorized',403);
  return true;
 }
 async function rate(a,bucket,max,seconds){
@@ -33,8 +33,8 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  await authorize(a,user,{env});
  if(body?.consent!==LIVE_CONSENT||!['uz','ru','en'].includes(body.lang))fail('live_consent_required');
  // Global and per-account caps bound issuance, not billed tokens. Confirm provider free tier before rollout.
- await rate(a,'live-voice:global',3,600);
  await rate(a,'live-voice:user:'+user,1,180);
+ await rate(a,'live-voice:global',3,600);
  const now=clock(),payload=liveTokenRequest(body.lang,now);
  let r;
  try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_LIVE_API_KEY},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
