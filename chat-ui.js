@@ -99,54 +99,80 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const noticeDialog=el('dialog','chat-panel preview-notice-dialog');noticeDialog.setAttribute('aria-labelledby','preview-notice-title');root.append(noticeDialog);
  let attachmentOpen=false,queueAccess=null,queueFlight=null,queueCheckedAt=0;
  const liveDialog=el('dialog','chat-panel live-owl-dialog');root.append(liveDialog);
- let liveAllowed=false,liveFlight=null,liveSession=null,liveCheckedAt=0;
+ let liveAllowed=false,liveFlight=null,liveSession=null,liveCheckedAt=0,liveAcknowledged=false,liveNoticeKnown=false;
+ const liveNoticeVersion='public_voice_v1';
  const liveLabels={uz:{title:'Jonli ovozli suhbat',notice:'Faqat umumiy huquqiy savollar. Ovoz Google Gemini xizmatiga uzatiladi va bepul xizmatni yaxshilashda foydalanilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Sinov 2 daqiqagacha; yozuv va transkripsiya Yuristim tarixiga saqlanmaydi.',start:'Roziman, boshlash',stop:'Tugatish',mute:'Mikrofon',connecting:'Ulanmoqda…',listening:'Tinglayapman…',speaking:'Javob berilmoqda…',muted:'Mikrofon o‘chiq',stopped:'Suhbat tugadi',expired:'Sinov vaqti tugadi',error:'Ulanish amalga oshmadi',permission:'Mikrofon ruxsati berilmadi'},ru:{title:'Живой голосовой диалог',notice:'Только общие правовые вопросы. Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. До 2 минут; аудио и расшифровка не сохраняются в истории Yuristim.',start:'Согласен, начать',stop:'Завершить',mute:'Микрофон',connecting:'Подключение…',listening:'Слушаю…',speaking:'Отвечаю…',muted:'Микрофон выключен',stopped:'Диалог завершён',expired:'Время теста истекло',error:'Ошибка подключения',permission:'Нет доступа к микрофону'},en:{title:'Live Voice',notice:'General legal questions only. Audio is sent to Google Gemini and may be used to improve the free service. Do not disclose personal or confidential information. Up to 2 minutes; audio and transcripts are not saved in Yuristim history.',start:'Agree and start',stop:'End session',mute:'Microphone',connecting:'Connecting…',listening:'Listening…',speaking:'Speaking…',muted:'Microphone muted',stopped:'Session ended',expired:'Test time ended',error:'Connection failed',permission:'Microphone permission denied'}};
  const voiceUI={
  uz:{brand:'Yuristim',ready:'Ovozli suhbatga tayyormisiz?',thinking:'O‘ylayapman…',captions:'Subtitrlar',you:'Siz',retry:'Qayta ulanish',dictation:'Ovozdan matnga',limit:'Ovozli suhbat limiti tugadi. Keyinroq urinib ko‘ring.',unavailable:'Jonli ovoz vaqtincha mavjud emas.',unmute:'Mikrofonni yoqish',mute:'Mikrofonni o‘chirish'},
  ru:{brand:'Yuristim',ready:'Готовы к диалогу?',thinking:'Думаю…',captions:'Субтитры',you:'Вы',retry:'Повторить',dictation:'Голосовой ввод',limit:'Лимит голосовых сессий исчерпан. Попробуйте позже.',unavailable:'Голосовой режим временно недоступен.',unmute:'Включить микрофон',mute:'Выключить микрофон'},
  en:{brand:'Yuristim',ready:'Ready to talk?',thinking:'Thinking…',captions:'Captions',you:'You',retry:'Reconnect',dictation:'Voice typing',limit:'Voice session limit reached. Try again later.',unavailable:'Live Voice is temporarily unavailable.',unmute:'Unmute microphone',mute:'Mute microphone'}
  };
+ const liveNoticeWords={
+ uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
+ ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
+ en:{heading:'Important information',copy:'Audio is sent to Google Gemini and may be used to improve its free service. Do not share personal or confidential information. Audio and transcripts are not saved in Yuristim history. Sessions last up to 2 minutes.',accept:'I understand',details:'Learn more',cancel:'Cancel',start:'Start',revoke:'Withdraw voice consent',revoked:'Voice consent withdrawn.'}
+ };
  function refreshLiveCapability(force=false){
   if(disposed||mode!=='chat')return Promise.resolve(false);
   if(liveFlight)return liveFlight;
   if(!force&&Date.now()-liveCheckedAt<30000)return Promise.resolve(liveAllowed);
-  liveFlight=api('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;liveCheckedAt=Date.now();return liveAllowed}).catch(()=>{liveAllowed=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
+  liveFlight=rawApi('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;liveNoticeKnown=liveAllowed&&r.version===liveNoticeVersion&&typeof r.acknowledged==='boolean';liveAcknowledged=liveNoticeKnown&&r.acknowledged===true;liveCheckedAt=Date.now();return liveAllowed&&liveNoticeKnown}).catch(()=>{liveAllowed=false;liveNoticeKnown=false;liveAcknowledged=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
  }
  async function openLiveVoice(){
-  if(disposed||busy||mode!=='chat'||dialog.open||noticeDialog.open||liveDialog.open)return;
+  if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   if(!supportedLive()){report('unsupported');return}
-  const l={...liveLabels[lang],...voiceUI[lang]};
-  if(!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
-  if(disposed||busy||mode!=='chat'||dialog.open||noticeDialog.open||liveDialog.open)return;
+  const l={...liveLabels[lang],...voiceUI[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
+  // Do not await a network request on the usual path: iOS needs the user's tap to resume audio.
+  const instant=liveAllowed&&liveNoticeKnown&&Date.now()-liveCheckedAt<300000;
+  if(!instant&&!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
+  if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   stopAttachment();textarea.blur();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();
   liveDialog.replaceChildren();liveDialog.setAttribute('aria-labelledby','live-owl-title');
-  const head=el('div','live-owl-header'),title=el('h2','',l.brand);title.id='live-owl-title';
-  const back=iconBtn('close',t('close'),()=>end(),'live-owl-back');head.append(back,title,el('span','live-owl-header-space'));
+  const head=el('div','live-owl-header'),title=el('h2','',l.brand);title.id='live-owl-title';head.append(title);
   const center=el('div','live-owl-center'),orb=el('div','live-owl-orb'),halo=el('span','live-owl-halo'),image=el('img','live-owl-image');image.src='/logo.svg';image.alt='';image.draggable=false;orb.setAttribute('aria-hidden','true');orb.append(halo,image);orb.dataset.state='ready';
-  const state=el('p','live-owl-state',l.ready);state.setAttribute('role','status');
-  const seconds=el('p','live-owl-seconds','02:00');seconds.setAttribute('aria-label',lang==='uz'?'Qolgan vaqt':lang==='ru'?'Оставшееся время':'Time remaining');
+  const state=el('p','live-owl-state');state.setAttribute('role','status');
+  const seconds=el('p','live-owl-seconds');seconds.hidden=true;seconds.setAttribute('aria-label',lang==='uz'?'Qolgan vaqt':lang==='ru'?'Оставшееся время':'Time remaining');
   center.append(orb,state,seconds);
   const transcript=el('div','live-owl-transcript');transcript.hidden=true;let lines=[],captionOn=false,session=null,ended=false;
-  const footer=el('div','live-owl-footer'),notice=el('p','live-owl-notice',l.notice),start=textBtn(l.start,begin,'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');
-  function control(path,label,fn,cls=''){const group=el('div','live-owl-control'),b=iconBtn(path,label,fn,'live-owl-button '+cls),txt=el('span','',label);group.append(b,txt);return {group,b,txt}}
-  const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.b.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.b.setAttribute('aria-pressed',String(off));mute.b.setAttribute('aria-label',off?l.unmute:l.mute);mute.b.title=off?l.unmute:l.mute;mute.txt.textContent=off?l.unmute:l.mute});
-  const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.b.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
-  const stop=control('phoneOff',l.stop,end,'live-owl-end');mute.b.disabled=true;mute.b.setAttribute('aria-pressed','false');cc.b.setAttribute('aria-pressed','false');
-  bar.append(mute.group,cc.group,stop.group);footer.append(notice,start,bar);liveDialog.append(head,center,transcript,footer);
+  const footer=el('div','live-owl-footer'),start=textBtn(w.start,()=>begin(false),'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');start.hidden=true;
+  const consent=el('div','live-owl-consent'),consentCard=el('div','live-owl-consent-card');consent.hidden=true;consentCard.setAttribute('role','group');consentCard.setAttribute('aria-labelledby','live-consent-title');
+  const noticeTitle=el('h3','',w.heading);noticeTitle.id='live-consent-title';
+  const details=el('a','notice-detail',w.details);details.href='/ommaviyofferta';details.target='_blank';details.rel='noopener noreferrer';
+  const accept=textBtn(w.accept,()=>begin(true),'chat-option chat-primary'),cancel=textBtn(w.cancel,end,'chat-option');
+  const consentActions=el('div','notice-actions');consentActions.append(cancel,accept);consentCard.append(noticeTitle,el('p','',w.copy),details,consentActions);consent.append(consentCard);
+  function control(path,label,fn,cls=''){return iconBtn(path,label,fn,'live-owl-button '+cls)}
+  const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.setAttribute('aria-pressed',String(off));mute.setAttribute('aria-label',off?l.unmute:l.mute);mute.title=off?l.unmute:l.mute});
+  const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
+  const stop=control('phoneOff',l.stop,end,'live-owl-end');mute.disabled=true;mute.setAttribute('aria-pressed','false');cc.setAttribute('aria-pressed','false');
+  bar.append(mute,cc,stop);footer.append(start,bar);liveDialog.append(head,center,transcript,footer,consent);
+  function showConsent(){
+   liveAcknowledged=false;consent.hidden=false;bar.hidden=true;start.hidden=true;seconds.hidden=true;state.textContent='';accept.focus({preventScroll:true});
+  }
   function updateState(k){
    if(ended)return;state.textContent=l[k]||l.error;orb.dataset.state=k;
-   mute.b.disabled=!['listening','thinking','speaking','muted'].includes(k);
-   if(['stopped','expired','error','permission','limit','unavailable'].includes(k)){session=null;liveSession=null;start.hidden=false;start.disabled=false;start.textContent=l.retry;mute.b.disabled=true;mute.b.setAttribute('aria-pressed','false');mute.b.innerHTML=svg('voiceMic');mute.b.setAttribute('aria-label',l.mute);mute.b.title=l.mute;mute.txt.textContent=l.mute;orb.style.setProperty('--voice-level','0')}
+   mute.disabled=!['listening','thinking','speaking','muted'].includes(k);
+   if(['stopped','expired','error','permission','limit','unavailable','consent'].includes(k)){
+    session=null;liveSession=null;seconds.hidden=true;mute.disabled=true;mute.setAttribute('aria-pressed','false');mute.innerHTML=svg('voiceMic');mute.setAttribute('aria-label',l.mute);mute.title=l.mute;orb.style.setProperty('--voice-level','0');
+    if(k==='consent'){showConsent();return}
+    start.hidden=false;start.disabled=false;start.textContent=l.retry;
+   }
   }
-  function begin(){
+  function begin(acknowledge){
    if(session||ended||disposed||!liveDialog.open)return;
-   start.disabled=true;start.hidden=true;notice.hidden=true;lines=[];transcript.replaceChildren();seconds.textContent='02:00';
-   session=createLiveSession({api,lang,onState:updateState,onLevel:n=>{if(!ended)orb.style.setProperty('--voice-level',String(n))},onSeconds:n=>{seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{if(ended)return;const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>{const p=el('p','');p.append(el('strong','',row.role==='user'?l.you+': ':l.brand+': '),document.createTextNode(row.text));return p}));if(captionOn)transcript.scrollTop=transcript.scrollHeight}});
+   if(!acknowledge&&!liveAcknowledged){showConsent();return}
+   // Record an explicit first-use acknowledgement. Audio cannot be transmitted until the token is granted.
+   const ack=acknowledge?rawApi('live_notice_ack',{version:liveNoticeVersion,confirm:true}).then(r=>{if(r.version!==liveNoticeVersion||r.acknowledged!==true)throw Error('live_consent_required');liveAcknowledged=true;return true}).catch(()=>false):Promise.resolve(true);
+   consent.hidden=true;bar.hidden=false;start.disabled=true;start.hidden=true;lines=[];transcript.replaceChildren();seconds.hidden=true;
+   const voiceApi=async(action,body,signal)=>{if(!await ack)throw Error('live_consent_required');return rawApi(action,body,signal)};
+   session=createLiveSession({api:voiceApi,lang,onState:updateState,onLevel:n=>{if(!ended)orb.style.setProperty('--voice-level',String(n))},onSeconds:n=>{seconds.hidden=false;seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{if(ended)return;const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>{const p=el('p','');p.append(el('strong','',row.role==='user'?l.you+': ':l.brand+': '),document.createTextNode(row.text));return p}));if(captionOn)transcript.scrollTop=transcript.scrollHeight}});
    liveSession=session;session.start();
   }
   function cleanup(){if(ended)return;ended=true;session?.close();session=null;liveSession=null;lines=[];transcript.replaceChildren()}
   function end(){cleanup();if(liveDialog.open)liveDialog.close();if(!disposed)mic.focus({preventScroll:true})}
-  liveDialog.addEventListener('close',cleanup,{once:true});liveDialog.showModal();start.focus({preventScroll:true});
+  liveDialog.addEventListener('close',cleanup,{once:true});liveDialog.showModal();
+  if(!liveAcknowledged)showConsent();
+  else if(instant||navigator.userActivation?.isActive)begin(false);
+  else{state.textContent=l.ready;start.hidden=false;start.focus({preventScroll:true})}
  }
 
  let uploadCapability=false,analysisCapability=false,uploadCapabilityFlight=null,uploadTestController=null;
@@ -224,7 +250,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  textarea.addEventListener('input',()=>{textarea.style.height='auto';textarea.style.height=Math.min(100,textarea.scrollHeight)+'px';syncControls()});
  textarea.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.ctrlKey){e.preventDefault();sendQuestion(false)}});
  const report=k=>{if(!disposed)error.textContent=k?t(k):''};
- function setMode(v){if(busy||!['chat','work'].includes(v))return;stopAttachment();if(service!=='ai')openService('ai');mode=v;if(v==='chat')files=[];report('');renderFiles();syncControls()}
+ function setMode(v){if(busy||!['chat','work'].includes(v))return;stopAttachment();if(service!=='ai')openService('ai');mode=v;if(v==='chat')files=[];report('');renderFiles();syncControls();if(v==='chat')refreshLiveCapability()}
  function syncControls(){if(disposed)return;const inService=service!=='ai',unavailable=!inService&&mode==='work'&&!status?.modes?.find(x=>x.mode==='work')?.enabled;root.classList.toggle('stage3-service-open',inService);root.classList.toggle('stage3-archived-thread',archivedThread&&!inService);servicePage.hidden=!inService;seg.hidden=inService;serviceTitle.hidden=!inService;serviceTitle.textContent=inService?menuText(lang,service):'';banner.hidden=inService;error.hidden=inService;root.classList.toggle('work-pending',unavailable);pending.hidden=!unavailable;messages.hidden=unavailable||inService;composer.hidden=unavailable||inService||archivedThread;if(attachmentOpen&&(composer.hidden||busy||loadingThread))stopAttachment();foot.hidden=unavailable||inService;pendingTitle.textContent=t('workPending');pendingNote.textContent=t('workPendingNote');back.textContent=t('backChat');chatBtn.textContent=t('chat');workBtn.textContent=t('work');seg.dataset.mode=mode;profileBtn.setAttribute('aria-label',t('profile'));profileBtn.title=t('profile');chatBtn.setAttribute('aria-pressed',String(mode==='chat'));workBtn.setAttribute('aria-pressed',String(mode==='work'));chatBtn.disabled=workBtn.disabled=busy;textarea.placeholder=t('placeholder');textarea.setAttribute('aria-label',t('placeholder'));add.disabled=mic.disabled=busy||archivedThread||loadingThread;mic.title=mode==='chat'?liveLabels[lang].title:t('mic');mic.setAttribute('aria-label',mic.title);textarea.disabled=busy||archivedThread||loadingThread;menuBtn.disabled=profileBtn.disabled=busy;send.innerHTML=svg(busy?'stop':'send');send.title=t(busy?'stop':'send');send.setAttribute('aria-label',send.title);send.disabled=busy?(!active||stopRequested):loadingThread||archivedThread||inService||!status?.modes?.find(x=>x.mode===mode)?.enabled||(!textarea.value.trim()&&!files.length);const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;footText.textContent=free?t('freeShort'):t('legal');details.hidden=!free;details.textContent=t('details');banner.textContent=archivedThread?menuText(lang,'archivedNotice'):!status?t('loading'):status.modes.find(x=>x.mode===mode)?.enabled||unavailable?'':t('disabled');banner.hidden=inService||!banner.textContent}
  async function rawApi(action,body={},signal){const auth=await token();if(disposed)throw Error('unauthorized');const r=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal,cache:'no-store'});if(action==='generate'&&r.ok&&r.headers.get('content-type')?.includes('text/event-stream'))return r;const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&['session_expired','unauthorized'].includes(d.code)&&!disposed)onSessionExpired?.();throw Error(d.code||'failed')}return d}
  function cacheKey(action,body){if(action==='profile_summary'||action==='status')return action;if(action==='list'&&!body.query&&!body.archived&&!body.offset)return 'list';if(action==='history'&&body.after_id==null)return 'history:'+body.conversation_id;return null}
@@ -304,6 +330,6 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  bootstrapWorkspace();
  menu=mountMenu(shell,{lang:()=>lang,api,onNew:fresh,onOpen:openThread,onService:openService,isBusy:()=>busy,isSelected:k=>service===k,onMutation:(row,op)=>{if(row.id===conversation){if(op==='delete')fresh();else if(op==='archive'||op==='restore'){archivedThread=op==='archive';syncControls()}}}});
  const entry=new URLSearchParams(location.search).get('service');if(['lawyer','research','services','campus'].includes(entry)){openService(entry);const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}else if(entry==='work'){setMode('work');const url=new URL(location.href);url.searchParams.delete('service');history.replaceState(null,'',url.pathname+url.search+url.hash)}
- renderRows();syncControls();if(bootFlight)bootFlight.then(()=>{if(!disposed&&!status)refreshStatus()});
+ renderRows();syncControls();refreshLiveCapability();if(bootFlight)bootFlight.then(()=>{if(!disposed&&!status)refreshStatus()});
  return ()=>{disposed=true;if(noticeDialog.open)noticeDialog.close();liveSession?.close();if(liveDialog.open)liveDialog.close();uploadTestController?.abort();stopAttachment();document.removeEventListener('pointerdown',outsideAttachment,true);document.removeEventListener('keydown',escapeAttachment);if(dialog.open)dialog.close();cache.invalidate();disposeProfile?.();menu?.dispose();disposeCampus?.();clearInterval(timer);document.removeEventListener('visibilitychange',sync);active?.controller.abort();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();shell.classList.remove('chat-active');document.documentElement.removeAttribute('data-theme')};
 }
