@@ -15,7 +15,7 @@ export function liveInstruction(lang){
  return 'You are Yuristim Voice, a legal information assistant. Speak '+language+' concisely. Only discuss public general legal information; do not solicit personal information or confidential case material. If such material is mentioned, ask the user to stop and use a private service. Do not claim current law or exact statutes are verified. Do not invent citations. No external tools, no case documents.';
 }
 export function liveTokenRequest(lang,now=Date.now()){
- return {uses:1,expireTime:new Date(now+LIVE_SECONDS*1000).toISOString(),newSessionExpireTime:new Date(now+45000).toISOString(),liveConnectConstraints:{model:'models/'+LIVE_MODEL,config:{responseModalities:['AUDIO'],systemInstruction:{parts:[{text:liveInstruction(lang)}]},inputAudioTranscription:{},outputAudioTranscription:{}}}};
+ return {uses:1,expireTime:new Date(now+LIVE_SECONDS*1000).toISOString(),newSessionExpireTime:new Date(now+45000).toISOString(),bidiGenerateContentSetup:{model:'models/'+LIVE_MODEL,generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:liveInstruction(lang)}]},inputAudioTranscription:{},outputAudioTranscription:{}}};
 }
 export async function authorizeLive(a,user,{env=process.env}={}){
  if(!liveEnabled(env))fail('live_unavailable',503);
@@ -43,5 +43,5 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  const data=await r.json().catch(()=>null);
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
  // Return only the single-use token. Never log response, permanent key, audio or transcript.
- return {token:data.name,model:LIVE_MODEL,setup:payload.liveConnectConstraints.config,expires_at:payload.expireTime,seconds:LIVE_SECONDS};
+ return {token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,seconds:LIVE_SECONDS};
 }
