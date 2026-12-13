@@ -86,3 +86,25 @@ test('accepted question wakes consumer immediately without waiting for cron; que
   assert.ok(f.calls.some(c=>c.path.endsWith('/sendMessage')));
  }finally{globalThis.fetch=original}
 });
+
+test('shared notice uses account acknowledgement, versioned button, and the official offer route',async()=>{
+ const f=fixture(),original=globalThis.fetch;let acknowledged=false,acks=0;
+ globalThis.fetch=async(url,opts)=>{
+  const path=new URL(url).pathname,d=JSON.parse(opts.body);
+  if(path==='/api/bot')return Response.json({registered:true,notice_version:'free_ai_notice_v2',notice_acknowledged:acknowledged});
+  if(path==='/api/chat'&&d.action==='bot_notice_ack'){assert.equal(d.version,'free_ai_notice_v2');assert.equal(d.confirm,true);acks++;acknowledged=true;return Response.json({version:d.version,acknowledged:true})}
+  return f.fetcher(url,opts)
+ };
+ try{
+  await worker.fetch(f.make('/ask Salom'),f.env);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,0);
+  const buttons=f.calls.filter(c=>c.path.endsWith('/sendMessage')).at(-1).d.reply_markup.inline_keyboard.flat();
+  assert.ok(buttons.some(b=>b.text==='Tushundim'&&b.callback_data==='notice:v2:ack'));
+  assert.ok(buttons.some(b=>b.text==='Batafsil'&&b.url===f.env.APP_URL+'/ommaviyofferta'));
+  await worker.fetch(f.make('','consent:agree'),f.env);assert.equal(acks,0);
+  await worker.fetch(f.make('','notice:v2:ack'),f.env);assert.equal(acks,1);
+  await worker.fetch(f.make('Salom'),f.env);await worker.fetch(f.make('Yana savol'),f.env);
+  assert.equal(f.calls.filter(c=>c.d.action==='bot_enqueue').length,2);
+  assert.equal(acks,1);
+ }finally{globalThis.fetch=original}
+});
