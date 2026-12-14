@@ -8,6 +8,7 @@ import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
 import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
+import {PREVIEW_NOTICE_VERSION,previewNoticeAcknowledged,requirePreviewNotice} from '../server/preview-notice.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
 import {authorizeLive,issueLiveToken,liveRequestBody,updateLiveSession,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
@@ -50,7 +51,7 @@ export default async function handler(req,res){
   if(['notice_status','notice_ack','notice_revoke','bot_notice_status','bot_notice_ack','bot_notice_revoke'].includes(action)){
    const op=action.replace(/^bot_/,'');
    await limit(a,user,op,op==='notice_status'?60:10);
-   const version='free_ai_notice_v2';
+   const version=PREVIEW_NOTICE_VERSION;
    if(op==='notice_ack'){
     if(b.version!==version||b.confirm!==true)throw new GatewayError('invalid_request',400);
     const q=await a.from('preview_notice_ack').upsert({user_id:user,notice_version:version},{onConflict:'user_id',ignoreDuplicates:true});
@@ -60,9 +61,7 @@ export default async function handler(req,res){
     const q=await a.from('preview_notice_ack').delete().eq('user_id',user);
     if(q.error)throw new GatewayError('database_error',503);
    }
-   const q=await a.from('preview_notice_ack').select('notice_version').eq('user_id',user).maybeSingle();
-   if(q.error)throw new GatewayError('database_error',503);
-   return res.json({version,acknowledged:q.data?.notice_version===version});
+   return res.json({version,acknowledged:await previewNoticeAcknowledged(a,user)});
   }
   if(action==='live_capability'){
    await limit(a,user,'live_capability',12);
@@ -110,6 +109,7 @@ export default async function handler(req,res){
    await limit(a,user,'bot_enqueue',12);
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
    if(containsPreviewPrivateData(b.text))return res.json({state:'private'});
+   await requirePreviewNotice(a,user,b.general_question);
    const canary=b.canary===true;
    if(canary&&!isOpsAdmin(b.telegram_id))throw new GatewayError('unauthorized',403);
    const q=await a.rpc('stage59_enqueue',{p_user:user,p_telegram:b.telegram_id,p_update:b.update_id,p_question:b.text,p_lang:b.lang,p_canary:canary});
@@ -143,7 +143,7 @@ export default async function handler(req,res){
    const cfg=await a.from('ai_modes').select('enabled,free_preview,provider').eq('mode',b.mode).single();
    if(cfg.error)throw new GatewayError('database_error',503);
    if(!cfg.data.enabled)return res.json({state:'mode_unavailable'});
-   if(cfg.data.free_preview&&b.general_question!==true)throw new GatewayError('free_preview_notice',400);
+   if(cfg.data.free_preview)await requirePreviewNotice(a,user,b.general_question);
    if(cfg.data.free_preview&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
    const sid=sessionId(String(req.headers.authorization||'').slice(7));if(!sid)throw new GatewayError('session_expired',401);
    const q=await a.rpc('stage512_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true,p_canary:canary});

@@ -1,20 +1,26 @@
 // Request-scoped official document lookup. Only addresses, never a stored legal corpus.
 const codes=[
- {title:'Jinoyat-protsessual kodeksi',id:'111460',alias:/\b(?:jinoyat[\s-]+protsessual kodeks|jpk)\b|\bjinoyat[\s-]+protsessual kodeksi\w*/iu},
- {title:'Jinoyat kodeksi',id:'111453',alias:/\b(?:jinoyat kodeks\w*|jk)\b/iu},
- {title:'Fuqarolik protsessual kodeksi',id:'3517337',alias:/\b(?:fuqarolik[\s-]+protsessual kodeks\w*|fpk)\b/iu},
- {title:'Mehnat kodeksi',id:'6257288',alias:/\b(?:mehnat kodeks\w*|mk)\b/iu},
- {title:'Oila kodeksi',id:'104720',alias:/\b(?:oila kodeks\w*)\b/iu}
+ {title:'Jinoyat-protsessual kodeksi',id:'111460',alias:/\b(?:jinoyat[\s-]+protsessual kodeks\w*|jpk|criminal procedure code)\b|уголовно[\s-]+процессуальн\p{L}*\s+кодекс|(?<!\p{L})упк(?!\p{L})/iu},
+ {title:'Jinoyat kodeksi',id:'111453',alias:/\b(?:jinoyat kodeks\w*|jk|criminal code)\b|уголовн\p{L}*\s+кодекс|(?<!\p{L})ук(?!\p{L})/iu},
+ {title:'Fuqarolik protsessual kodeksi',id:'3517337',alias:/\b(?:fuqarolik[\s-]+protsessual kodeks\w*|fpk|civil procedure code)\b|гражданск\p{L}*[\s-]+процессуальн\p{L}*\s+кодекс/iu},
+ {title:'Mehnat kodeksi',id:'6257288',alias:/\b(?:mehnat kodeks\w*|mk|labou?r code)\b|трудов\p{L}*\s+кодекс/iu},
+ {title:'Oila kodeksi',id:'104720',alias:/\b(?:oila kodeks\w*|family code)\b|семейн\p{L}*\s+кодекс/iu}
 ];
+const normalizeReference=q=>q.normalize('NFKC').replace(/[ʻʼ‘’]/gu,"'").replace(/[‐‑‒–—−]/gu,'-');
+export function parseArticleReference(question){
+ const q=normalizeReference(question);
+ const refs=[...q.matchAll(/(?<![\p{L}\p{N}])(\d{1,4}(?:\s*(?:[-^/,]|\bva\b|\byoki\b)\s*\d{1,4})*)\s*-?\s*modda\p{L}*|(?<![\p{L}\p{N}])(?:стать(?:я|и|ю|е|ёй|ей)|ст\.|articles?)\s*(\d{1,4}(?:\s*(?:[-^/,]|\band\b|\bor\b|\sи\s|\sили\s)\s*\d{1,4})*)(?!\d)/giu)];
+ const historical=/\b(?:19|20)\d{2}\b|oldingi tahrir|avvalgi tahrir|предыдущ\p{L}*\s+редакци|historical version|previous version/iu.test(q);
+ const number=refs.length===1?(refs[0][1]??refs[0][2]):'';
+ return {article:!historical&&/^\d{1,4}$/.test(number)&&Number(number)>0?String(Number(number)):null,explicit:refs.length>0,historical};
+}
 export function resolveArticle(question){
  if(typeof question!=='string'||question.length>100000)return null;
- const q=question.normalize('NFKC').replace(/[ʻʼ‘’]/gu,"'").replace(/[–—−]/gu,'-');
+ const q=normalizeReference(question);
  const matches=codes.filter(c=>c.alias.test(q));
- const nums=[...q.matchAll(/(?<![\d-])(\d{1,4})\s*[- ]?\s*modda\w*/giu)];
- if(matches.length!==1||nums.length!==1||Number(nums[0][1])<1)return null;
- // No historical version or compound article guesses.
- if(/\b(?:19|20)\d{2}\b|oldingi tahrir|avvalgi tahrir/iu.test(q))return null;
- return {title:matches[0].title,id:matches[0].id,article:nums[0][1]};
+ const {article}=parseArticleReference(q);
+ if(matches.length!==1||!article)return null;
+ return {title:matches[0].title,id:matches[0].id,article};
 }
 function decode(s){
  const named={amp:'&',quot:'"',apos:"'",nbsp:' ',lt:'<',gt:'>',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'};

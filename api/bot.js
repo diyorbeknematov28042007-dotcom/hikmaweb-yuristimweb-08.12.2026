@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual} from 'node:crypto';
+import {PREVIEW_NOTICE_VERSION,previewNoticeAcknowledged} from '../server/preview-notice.js';
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).end();
@@ -14,8 +15,8 @@ export default async function handler(req,res){
  if(r.error)return res.status(503).end();
  const registered=r.data?.onboarding_completed===true;
  if(!registered)return res.json({registered:false});
- const n=await a.from('preview_notice_ack').select('notice_version').eq('user_id',r.data.id).maybeSingle();
+ const acknowledged=await previewNoticeAcknowledged(a,r.data.id).catch(()=>undefined);
  // Old workers need only the registered field; fail closed for the new notice UI.
- return res.json({registered:true,notice_version:'free_ai_notice_v2',...(!n.error?{notice_acknowledged:n.data?.notice_version==='free_ai_notice_v2'}:{})});
+ return res.json({registered:true,notice_version:PREVIEW_NOTICE_VERSION,...(acknowledged!==undefined?{notice_acknowledged:acknowledged}:{})});
  }catch{return res.status(503).end()}
 }

@@ -38,12 +38,15 @@ stage='callback_cookie';
 const flow=unseal(read(req,'tg_flow'));
 stage='callback_state';if(flow.origin!==base||flow.state!==req.query.state||typeof req.query.code!=='string')throw Error();
 res.setHeader('Set-Cookie',cookie('tg_flow','',0));
+const telegramDeadline=AbortSignal.timeout(12000);
 stage='token_exchange';
-const token=await fetch('https://oauth.telegram.org/token',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(id+':'+secret).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:req.query.code,redirect_uri:redirect,client_id:id,code_verifier:flow.verifier})});
+const token=await fetch('https://oauth.telegram.org/token',{method:'POST',redirect:'error',signal:telegramDeadline,headers:{Authorization:'Basic '+Buffer.from(id+':'+secret).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:req.query.code,redirect_uri:redirect,client_id:id,code_verifier:flow.verifier})});
 if(!token.ok){console.warn('Telegram OIDC token exchange rejected',{status:token.status});throw Error()}
 stage='token_format';const {id_token}=await token.json();const [h,p,s]=id_token.split('.');const header=JSON.parse(Buffer.from(h,'base64url')),claims=JSON.parse(Buffer.from(p,'base64url'));
 stage='jwks';
-const keys=await fetch('https://oauth.telegram.org/.well-known/jwks.json').then(x=>x.json());const key=keys.keys.find(k=>k.kid===header.kid&&k.kty==='RSA');
+const jwks=await fetch('https://oauth.telegram.org/.well-known/jwks.json',{redirect:'error',signal:telegramDeadline});
+if(!jwks.ok)throw Error();
+const keys=await jwks.json();const key=keys.keys.find(k=>k.kid===header.kid&&k.kty==='RSA');
 stage='signature';
 if(header.alg!=='RS256'||!key||!verify('RSA-SHA256',Buffer.from(h+'.'+p),createPublicKey({key,format:'jwk'}),Buffer.from(s,'base64url')))throw Error();
 stage='issuer';if(claims.iss!=='https://oauth.telegram.org')throw Error();
