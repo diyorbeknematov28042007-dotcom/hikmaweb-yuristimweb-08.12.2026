@@ -119,6 +119,11 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  ru:{brand:'Yuristim',ready:'Готовы к диалогу?',thinking:'Думаю…',captions:'Субтитры',you:'Вы',retry:'Повторить',dictation:'Голосовой ввод',limit:'Лимит подключений. Повторите позже.',providerLimit:'Лимит Google исчерпан.',unavailable:'Голосовой режим временно недоступен.',unmute:'Включить микрофон',mute:'Выключить микрофон'},
  en:{brand:'Yuristim',ready:'Ready to talk?',thinking:'Thinking…',captions:'Captions',you:'You',retry:'Reconnect',dictation:'Voice typing',limit:'Connection limit. Try again later.',providerLimit:'Google voice quota reached.',unavailable:'Live Voice is temporarily unavailable.',unmute:'Unmute microphone',mute:'Mute microphone'}
  };
+ const voiceFailureLabels={
+  uz:{inProgress:'Oldingi ovozli sessiya hali yopilmadi. Birozdan keyin qayta ulaning.',capacity:'Hozir barcha ovozli ulanishlar band. Birozdan keyin qayta ulaning.',disconnected:'Ovozli ulanish uzildi.',microphoneEnded:'Mikrofon o‘chdi yoki unga kirish to‘xtadi.'},
+  ru:{inProgress:'Предыдущий сеанс ещё закрывается. Повторите подключение чуть позже.',capacity:'Все голосовые подключения заняты. Повторите позже.',disconnected:'Голосовое соединение прервано.',microphoneEnded:'Микрофон отключён или доступ к нему потерян.'},
+  en:{inProgress:'Your previous voice session is still closing. Try reconnecting shortly.',capacity:'All voice connections are in use. Try again shortly.',disconnected:'The voice connection dropped.',microphoneEnded:'The microphone was disconnected or access was lost.'}
+ };
  const liveNoticeWords={
  uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha. Bepul sinov: 0 kredit.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
  ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут. Бесплатный тест: 0 кредитов.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
@@ -133,7 +138,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  async function openLiveVoice(){
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   if(!supportedLive()){report('unsupported');return}
-  const l={...liveLabels[lang],...voiceUI[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
+  const l={...liveLabels[lang],...voiceUI[lang],...voiceFailureLabels[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
   // Do not await a network request on the usual path: iOS needs the user's tap to resume audio.
   const instant=liveAllowed&&liveNoticeKnown&&Date.now()-liveCheckedAt<300000;
   if(!instant&&!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
@@ -163,7 +168,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   function updateState(k){
    if(ended)return;state.textContent=l[k]||l.error;orb.dataset.state=k;
    mute.disabled=!['listening','thinking','speaking','muted'].includes(k);
-   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity'].includes(k)){
+   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity','disconnected','microphoneEnded'].includes(k)){
     session=null;liveSession=null;seconds.hidden=true;mute.disabled=true;mute.setAttribute('aria-pressed','false');mute.innerHTML=svg('voiceMic');mute.setAttribute('aria-label',l.mute);mute.title=l.mute;orb.style.setProperty('--voice-level','0');
     if(k==='consent'){showConsent();consentError.textContent=l.unavailable;return}
     start.hidden=false;start.disabled=false;start.textContent=l.retry;

@@ -92,11 +92,12 @@ try{
  }
  const live=await page.evaluate(async()=>{
   const {createLiveSession}=await import('/live-voice.js'),states=[],calls=[],seconds=[],texts=[];
-  const OriginalSocket=window.WebSocket,OriginalContext=window.AudioContext,originalCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),contexts=[],streams=[];let audio=0;
+  const OriginalSocket=window.WebSocket,OriginalContext=window.AudioContext,originalCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),contexts=[],streams=[];
+  let audio=0,currentSocket;
   window.AudioContext=class extends OriginalContext{constructor(...args){super(...args);contexts.push(this)}};
   navigator.mediaDevices.getUserMedia=async constraints=>{const stream=await originalCapture(constraints);streams.push(stream);return stream};
   const pcm=btoa(String.fromCharCode(...new Uint8Array(4800)));
-  window.WebSocket=class{static OPEN=1;constructor(){this.readyState=1;this.bufferedAmount=0;setTimeout(()=>this.onopen?.(),0)}send(raw){const x=JSON.parse(raw);if(x.setup)setTimeout(()=>this.onmessage?.({data:JSON.stringify({setupComplete:{}})}),20);if(x.realtimeInput?.audio&&++audio===1)this.onmessage?.({data:JSON.stringify({serverContent:{inputTranscription:{text:'Synthetic input'},outputTranscription:{text:'Synthetic reply'},modelTurn:{parts:[{inlineData:{data:pcm,mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}})})}close(){this.readyState=3}};
+  window.WebSocket=class{static OPEN=1;constructor(){currentSocket=this;this.readyState=1;this.bufferedAmount=0;setTimeout(()=>this.onopen?.(),0)}send(raw){const x=JSON.parse(raw);if(x.setup)setTimeout(()=>this.onmessage?.({data:JSON.stringify({setupComplete:{}})}),20);if(x.realtimeInput?.audio&&++audio===1)this.onmessage?.({data:JSON.stringify({serverContent:{inputTranscription:{text:'Synthetic input'},outputTranscription:{text:'Synthetic reply'},modelTurn:{parts:[{inlineData:{data:pcm,mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}})})}close(){this.readyState=3}};
   const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,30))}throw Error('fake live pipeline timed out')};
   const api=async(action,b)=>{calls.push({action,state:b.state});if(action==='live_token')return {session_id:b.session_id,token:'auth_tokens/synthetic-live-token',model:'gemini-3.8-live',seconds:120,expires_at:new Date(Date.now()+120000).toISOString(),setup:{model:'models/gemini-3.8-live',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'Synthetic public test.'}]}}};return {updated:true}};
   let session;
@@ -104,11 +105,12 @@ try{
    session=createLiveSession({api,lang:'uz',onState:x=>states.push(x),onSeconds:x=>seconds.push({value:x,active:calls.some(c=>c.state==='active')}),onTranscript:(role,text)=>texts.push({role,text})});
    await session.start();await wait(()=>texts.length===2);
    const muted=session.toggleMute();if(!muted||streams[0].getAudioTracks()[0].enabled)throw Error('mute did not disable captured track');
-   session.toggleMute();session.close();await wait(()=>contexts.every(c=>c.state==='closed'));
+   session.toggleMute();currentSocket.onclose({code:1006,wasClean:false});
+   await wait(()=>contexts.every(c=>c.state==='closed')&&calls.some(c=>c.state==='closed'));
    return {states,audio,calls,seconds,stopped:streams.every(s=>s.getTracks().every(t=>t.readyState==='ended'))};
   }finally{session?.close();window.WebSocket=OriginalSocket;window.AudioContext=OriginalContext;navigator.mediaDevices.getUserMedia=originalCapture}
  });
- assert.ok(live.audio>0);assert.ok(live.states.includes('speaking'));assert.ok(live.states.includes('muted'));assert.ok(live.stopped);assert.ok(live.seconds.length&&live.seconds.every(x=>x.active));assert.ok(live.calls.some(x=>x.state==='closed'));
+ assert.ok(live.audio>0);assert.ok(live.states.includes('speaking'));assert.ok(live.states.includes('muted'));assert.equal(live.states.at(-1),'disconnected');assert.ok(live.stopped);assert.ok(live.seconds.length&&live.seconds.every(x=>x.active));assert.ok(live.calls.some(x=>x.state==='closed'));
  assert.deepEqual(failures,[]);
  console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}

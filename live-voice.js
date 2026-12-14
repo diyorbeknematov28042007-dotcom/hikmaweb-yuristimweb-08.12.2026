@@ -2,6 +2,13 @@
 const LIVE_MODEL='gemini-3.8-live';
 const SOCKET='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 let activeLive=null,pendingRelease=Promise.resolve();
+function releaseLiveSession(api,sessionId){
+ const controller=new AbortController();
+ let timer;
+ const timeout=new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve()},3000)});
+ const release=Promise.resolve().then(()=>api('live_session',{session_id:sessionId,state:'closed'},controller.signal)).catch(()=>{});
+ return Promise.race([release,timeout]).finally(()=>clearTimeout(timer));
+}
 export async function requestLiveGrant(api,body,signal){
  // An ambiguous HTTP response reuses the same request ID. The backend replays
  // only its short-lived grant, never requests a second provider token.
@@ -52,15 +59,16 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  function close(reason='stopped'){
   if(closed)return;closed=true;ready=false;controller.abort();clearTimeout(connectTimer);clearInterval(timer);clearThinking();level(0);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide);
   if(activeLive===close)activeLive=null;
-  if(sessionId)pendingRelease=api('live_session',{session_id:sessionId,state:'closed'}).catch(()=>{});
+  if(sessionId)pendingRelease=releaseLiveSession(api,sessionId);
   clearPlayback();if(worklet){worklet.port.onmessage=null;worklet.port.close();try{worklet.disconnect()}catch{}}
   for(const node of [source,gain])try{node?.disconnect()}catch{}
-  stream?.getTracks().forEach(t=>t.stop());
+  stream?.getTracks().forEach(t=>{t.removeEventListener('ended',microphoneEnded);t.stop()});
   if(socket){socket.onopen=socket.onmessage=socket.onerror=socket.onclose=null;try{socket.close()}catch{}}
   if(ctx)ctx.close().catch(()=>{});onState(reason);
  }
  function hide(){close()}
  function visibility(){if(document.hidden)close()}
+ function microphoneEnded(){close('microphoneEnded')}
  function send(data){
   if(closed||socket?.readyState!==WebSocket.OPEN)return;
   if(socket.bufferedAmount>256000){close('error');return}
@@ -103,18 +111,22 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    if(closed)return;
    const captured=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
    if(closed){captured.getTracks().forEach(t=>t.stop());return}stream=captured;
+   stream.getAudioTracks().forEach(t=>t.addEventListener('ended',microphoneEnded,{once:true}));
    await ctx.audioWorklet.addModule('/live-pcm-worklet.js');if(closed)return;
    source=ctx.createMediaStreamSource(stream);worklet=new AudioWorkletNode(ctx,'yuristim-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});gain=ctx.createGain();gain.gain.value=0;source.connect(worklet);worklet.connect(gain);gain.connect(ctx.destination);worklet.port.postMessage(false);
    worklet.port.onmessage=e=>{if(!ready||muted||closed)return;try{trackInput(e.data);send({realtimeInput:{audio:{data:pcmBase64(e.data),mimeType:'audio/pcm;rate=16000'}}})}catch{close('error')}};
    await pendingRelease;if(closed)return;
    sessionId=crypto.randomUUID();
+   connectTimer=setTimeout(()=>close('error'),18000);
    const grant=await requestLiveGrant(api,{lang,consent:'public_voice_v1',session_id:sessionId},controller.signal);if(closed)return;
    if(grant.session_id!==sessionId)throw Error('live_invalid');
    deadline=Date.parse(grant.expires_at);const url=liveSocketUrl(grant),setup=liveSetup(grant);socket=new WebSocket(url);
+   clearTimeout(connectTimer);
    connectTimer=setTimeout(()=>close('error'),12000);
    socket.onopen=()=>{if(!closed)send(setup)};
    socket.onmessage=e=>{messages=messages.then(()=>receive(e)).catch(()=>close('error'))};
-   socket.onerror=()=>close('error');socket.onclose=()=>close(ready?'stopped':'error');
+   socket.onerror=()=>close(ready?'disconnected':'error');
+   socket.onclose=e=>close(ready?(e.wasClean&&e.code===1000?'stopped':'disconnected'):'error');
    if(document.hidden){close();return}
   }catch(e){close(e?.name==='NotAllowedError'?'permission':['rate_limited','live_attempt_limit'].includes(e?.message)?'limit':e?.message==='live_expired'?'expired':e?.message==='live_in_progress'?'inProgress':e?.message==='live_capacity'?'capacity':e?.message==='live_provider_limit'?'providerLimit':['live_unavailable','live_unsupported'].includes(e?.message)?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
  }
