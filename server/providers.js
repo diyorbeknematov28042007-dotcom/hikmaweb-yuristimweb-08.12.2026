@@ -71,11 +71,20 @@ export function imageContextInstruction(currentImages){
   :'\nIf an earlier message indicates an image attachment, its original image is not included in this request. Do not pretend to inspect it again.';
 }
 export async function verifyGeminiPublicImageTokens(config,messages,prompt,publicImages,signal,fetcher=fetch){
- const r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':countTokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({generateContentRequest:{model:'models/'+config.model,systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages)}}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)});
+ const body=JSON.stringify({generateContentRequest:{model:'models/'+config.model,systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages)}});
+ const timeout=AbortSignal.timeout(15000);
+ const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
+ let r;
+ try{
+  r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':countTokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body,signal:requestSignal});
+ }catch{
+  if(signal?.aborted)throw new GatewayError('cancelled',499);
+  throw new GatewayError('attachment_token_check_failed',502);
+ }
  if(!r.ok)throw new GatewayError(r.status===429?'provider_rate':r.status===401||r.status===403?'provider_credentials':'attachment_token_check_failed',r.status===429?429:502);
  const data=await r.json().catch(()=>null);
  if(!data||!Number.isSafeInteger(data.totalTokens)||data.totalTokens<1)throw new GatewayError('attachment_token_check_failed',502);
- if(!Number.isSafeInteger(data.totalTokens)||data.totalTokens<1||data.totalTokens+256>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
+ if(data.totalTokens+256>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
  return data.totalTokens;
 }
 export async function* providerStream(config,messages,prompt,signal,fetcher=fetch,{imageMessage=null,publicImages=[]}={}){

@@ -119,6 +119,11 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  ru:{brand:'Yuristim',ready:'Готовы к диалогу?',thinking:'Думаю…',captions:'Субтитры',you:'Вы',retry:'Повторить',dictation:'Голосовой ввод',limit:'Лимит подключений. Повторите позже.',providerLimit:'Лимит Google исчерпан.',unavailable:'Голосовой режим временно недоступен.',unmute:'Включить микрофон',mute:'Выключить микрофон'},
  en:{brand:'Yuristim',ready:'Ready to talk?',thinking:'Thinking…',captions:'Captions',you:'You',retry:'Reconnect',dictation:'Voice typing',limit:'Connection limit. Try again later.',providerLimit:'Google voice quota reached.',unavailable:'Live Voice is temporarily unavailable.',unmute:'Unmute microphone',mute:'Mute microphone'}
  };
+ const voiceFailureLabels={
+  uz:{inProgress:'Oldingi ovozli sessiya hali yopilmadi. Birozdan keyin qayta ulaning.',capacity:'Hozir barcha ovozli ulanishlar band. Birozdan keyin qayta ulaning.',disconnected:'Ovozli ulanish uzildi.',microphoneEnded:'Mikrofon o‘chdi yoki unga kirish to‘xtadi.'},
+  ru:{inProgress:'Предыдущий сеанс ещё закрывается. Повторите подключение чуть позже.',capacity:'Все голосовые подключения заняты. Повторите позже.',disconnected:'Голосовое соединение прервано.',microphoneEnded:'Микрофон отключён или доступ к нему потерян.'},
+  en:{inProgress:'Your previous voice session is still closing. Try reconnecting shortly.',capacity:'All voice connections are in use. Try again shortly.',disconnected:'The voice connection dropped.',microphoneEnded:'The microphone was disconnected or access was lost.'}
+ };
  const liveNoticeWords={
  uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha. Bepul sinov: 0 kredit.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
  ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут. Бесплатный тест: 0 кредитов.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
@@ -133,7 +138,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  async function openLiveVoice(){
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   if(!supportedLive()){report('unsupported');return}
-  const l={...liveLabels[lang],...voiceUI[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
+  const l={...liveLabels[lang],...voiceUI[lang],...voiceFailureLabels[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
   // Do not await a network request on the usual path: iOS needs the user's tap to resume audio.
   const instant=liveAllowed&&liveNoticeKnown&&Date.now()-liveCheckedAt<300000;
   if(!instant&&!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
@@ -163,7 +168,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   function updateState(k){
    if(ended)return;state.textContent=l[k]||l.error;orb.dataset.state=k;
    mute.disabled=!['listening','thinking','speaking','muted'].includes(k);
-   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity'].includes(k)){
+   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity','disconnected','microphoneEnded'].includes(k)){
     session=null;liveSession=null;seconds.hidden=true;mute.disabled=true;mute.setAttribute('aria-pressed','false');mute.innerHTML=svg('voiceMic');mute.setAttribute('aria-label',l.mute);mute.title=l.mute;orb.style.setProperty('--voice-level','0');
     if(k==='consent'){showConsent();consentError.textContent=l.unavailable;return}
     start.hidden=false;start.disabled=false;start.textContent=l.retry;
@@ -266,7 +271,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const report=k=>{if(!disposed)error.textContent=k?t(k):''};
  function setMode(v){if(busy||!['chat','work'].includes(v))return;stopAttachment();if(service!=='ai')openService('ai');if(mode!==v)files=[];mode=v;report('');renderFiles();syncControls();if(v==='chat')refreshLiveCapability()}
  function syncControls(){if(disposed)return;const inService=service!=='ai',unavailable=!inService&&mode==='work'&&!status?.modes?.find(x=>x.mode==='work')?.enabled;root.classList.toggle('stage3-service-open',inService);root.classList.toggle('stage3-archived-thread',archivedThread&&!inService);servicePage.hidden=!inService;seg.hidden=inService;serviceTitle.hidden=!inService;serviceTitle.textContent=inService?menuText(lang,service):'';banner.hidden=inService;error.hidden=inService;root.classList.toggle('work-pending',unavailable);pending.hidden=!unavailable;messages.hidden=unavailable||inService;composer.hidden=unavailable||inService||archivedThread;if(attachmentOpen&&(composer.hidden||busy||loadingThread))stopAttachment();foot.hidden=unavailable||inService;pendingTitle.textContent=t('workPending');pendingNote.textContent=t('workPendingNote');back.textContent=t('backChat');chatBtn.textContent=t('chat');workBtn.textContent=t('work');seg.dataset.mode=mode;profileBtn.setAttribute('aria-label',t('profile'));profileBtn.title=t('profile');chatBtn.setAttribute('aria-pressed',String(mode==='chat'));workBtn.setAttribute('aria-pressed',String(mode==='work'));chatBtn.disabled=workBtn.disabled=busy;textarea.placeholder=t('placeholder');textarea.setAttribute('aria-label',t('placeholder'));add.disabled=mic.disabled=busy||archivedThread||loadingThread;mic.title=mode==='chat'?liveLabels[lang].title:t('mic');mic.setAttribute('aria-label',mic.title);textarea.disabled=busy||archivedThread||loadingThread;menuBtn.disabled=profileBtn.disabled=busy;send.innerHTML=svg(busy?'stop':'send');send.title=t(busy?'stop':'send');send.setAttribute('aria-label',send.title);send.disabled=busy?(!active||stopRequested):loadingThread||archivedThread||inService||!status?.modes?.find(x=>x.mode===mode)?.enabled||(!textarea.value.trim()&&!files.length);const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;footText.textContent=free?t('freeShort'):t('legal');details.hidden=!free;details.textContent=t('details');banner.textContent=archivedThread?menuText(lang,'archivedNotice'):!status?t('loading'):status.modes.find(x=>x.mode===mode)?.enabled||unavailable?'':t('disabled');banner.hidden=inService||!banner.textContent;if(attachmentOpen)renderAttachmentOptions()}
- async function rawApi(action,body={},signal){const auth=await token();if(disposed&&!(action==='live_session'&&body.state==='closed'))throw Error('unauthorized');const r=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal,cache:'no-store',keepalive:action==='live_session'});if(action==='generate'&&r.ok&&r.headers.get('content-type')?.includes('text/event-stream'))return r;const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&['session_expired','unauthorized'].includes(d.code)&&!disposed)onSessionExpired?.();throw Error(d.code||'failed')}return d}
+ async function rawApi(action,body={},signal){const auth=await token();if(disposed&&!(action==='live_session'&&body.state==='closed'))throw Error('unauthorized');const r=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal,cache:'no-store',keepalive:action==='live_session'});if(action==='generate'&&r.ok&&r.headers.get('content-type')?.includes('text/event-stream'))return r;const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&['session_expired','unauthorized'].includes(d.code)&&!disposed)onSessionExpired?.();throw Error(d.code||(action==='generate'&&r.status===413?'context_too_long':'failed'))}return d}
  function cacheKey(action,body){if(action==='profile_summary'||action==='status')return action;if(action==='list'&&!body.query&&!body.archived&&!body.offset)return 'list';if(action==='history'&&body.after_id==null)return 'history:'+body.conversation_id;return null}
  async function api(action,body={},signal){
   if(['generate','conversation_mutate','profile_preferences'].includes(action)){cache.invalidate();try{return await rawApi(action,body,signal)}finally{cache.invalidate()}}
@@ -318,37 +323,43 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   rawApi('attachment_diagnostic',{code,stage,format:known.includes(f?.type)?f.type:'unknown',size_class:!f?'unknown':f.size<=5*1024*1024?'le5mb':f.size<=PUBLIC_IMAGE_SOURCE_BYTES?'le20mb':'gt20mb',platform}).catch(()=>{});
  }
  async function attach(image=false){
-  const selectedMode=mode,publicMode=mode==='chat',config=status?.modes?.find(x=>x.mode===mode),w=publicFileWords[lang]||publicFileWords.uz;
+  const selectedMode=mode,selectedEpoch=epoch,publicMode=mode==='chat',config=status?.modes?.find(x=>x.mode===mode),w=publicFileWords[lang]||publicFileWords.uz;
   if(publicMode&&!(image?config?.public_images:config?.public_documents)||!publicMode&&(mode!=='work'||image)){report('workOnly');return}
-  const input=el('input');input.type='file';input.multiple=true;input.accept=image?'.jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif':'.pdf,.docx,.txt,.md,.csv,.json';
+  const imageFormats='.jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif';
+  const documents='.pdf,.docx,.txt,.md,.csv,.json',allowImages=publicMode&&config.public_images===true;
+  const isImage=f=>image||allowImages&&!isSupported(f.name)&&(/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)||f.type.startsWith('image/'));
+  const input=el('input');input.type='file';input.multiple=true;input.accept=image?imageFormats:allowImages?documents+','+imageFormats:documents;
   input.hidden=true;root.append(input);const removePicker=()=>input.remove();input.addEventListener('cancel',removePicker,{once:true});
   input.onchange=async()=>{
    const limits=publicMode?{count:PUBLIC_FILE_COUNT,bytes:PUBLIC_FILE_BYTES,text:PUBLIC_TEXT_BYTES}:status?.attachmentLimits||{count:3,bytes:5*1024*1024,text:90000};
-   const selected=[...input.files];removePicker();if(busy||disposed||mode!==selectedMode||!selected.length)return;
-   const oversizedImage=image&&selected.find(f=>f.size>PUBLIC_IMAGE_SOURCE_BYTES);
+   const selected=[...input.files];removePicker();
+   if(busy||disposed||loadingThread||archivedThread||service!=='ai'||mode!==selectedMode||epoch!==selectedEpoch||!selected.length)return;
+   const oversizedImage=selected.find(f=>isImage(f)&&f.size>PUBLIC_IMAGE_SOURCE_BYTES);
    if(oversizedImage){imageIssue('attachment_source_limit',oversizedImage,'source');return}
-   if(files.length+selected.length>limits.count||selected.some(f=>!f.size||f.size>(image?PUBLIC_IMAGE_SOURCE_BYTES:limits.bytes)||!image&&!isSupported(f.name))||selected.reduce((n,f)=>n+f.size,0)+files.reduce((n,f)=>n+f.size,0)>50*1024*1024){report('fileError');return}
-   let currentFile=null,total=files.reduce((n,f)=>n+(publicMode?new TextEncoder().encode(f.text||'').length:(f.text||'').length),0);
+   const invalid=selected.some(f=>!f.size||!isImage(f)&&(f.size>limits.bytes||!isSupported(f.name)));
+   if(files.length+selected.length>limits.count||invalid||selected.reduce((n,f)=>n+f.size,0)+files.reduce((n,f)=>n+f.size,0)>50*1024*1024){report('fileError');return}
+   let currentFile=null,currentIsImage=false,total=files.reduce((n,f)=>n+(publicMode?new TextEncoder().encode(f.text||'').length:(f.text||'').length),0);
    busy=true;syncControls();report('loading');
    try{
     const batch=[];
     for(const f of selected){
      currentFile=f;
+     currentIsImage=isImage(f);
+     if(files.length+batch.length>=limits.count)throw Error('scanPageLimit');
      const name=f.name.replace(/[\r\n]/g,' ').slice(0,150);
-     if(image){batch.push({name,text:'',size:f.size,publicImage:await preparePublicImage(f)});continue}
+     if(currentIsImage){batch.push({name,text:'',size:f.size,publicImage:await preparePublicImage(f)});continue}
      if(publicMode&&/\.pdf$/i.test(f.name)){
-      const parts=await preparePublicPdf(f,{textBytes:limits.text-total,slots:limits.count-files.length-batch.length,allowImages:config.public_images===true});
+      const parts=await preparePublicPdf(f,{textBytes:limits.text-total,slots:limits.count-files.length-batch.length,allowImages});
       for(const part of parts){total+=new TextEncoder().encode(part.text||'').length;batch.push({name:part.page?name+' · '+w.page+' '+part.page:name,text:part.text||'',size:part.page?Math.ceil(f.size/parts.length):f.size,...(part.publicImage?{publicImage:part.publicImage}:{})})}
       continue;
      }
-     if(files.length+batch.length>=limits.count)throw Error('scanPageLimit');
      const text=await extractDocument(f,limits.text-total);
      total+=publicMode?new TextEncoder().encode(text).length:text.length;if(total>limits.text)throw Error('fileError');
      batch.push({name,text,size:f.size});
     }
     if(files.length+batch.length>limits.count)throw Error('scanPageLimit');
-    if(disposed||mode!==selectedMode)return;files.push(...batch);renderFiles();report('');
-   }catch(e){if(!disposed){if(image)imageIssue(['attachment_type','attachment_source_limit','attachment_pixel_limit','attachment_decode','attachment_encode'].includes(e.message)?e.message:'fileError',currentFile,'prepare');else if(e.message==='attachment_text_limit')report(e.message);else if(publicMode&&e.message==='scanPageLimit')error.textContent=w.scanLimit;else if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
+    if(disposed||mode!==selectedMode||epoch!==selectedEpoch)return;files.push(...batch);renderFiles();report('');
+   }catch(e){if(!disposed){if(publicMode&&e.message==='scanPageLimit')error.textContent=w.scanLimit;else if(currentIsImage)imageIssue(['attachment_type','attachment_source_limit','attachment_pixel_limit','attachment_decode','attachment_encode'].includes(e.message)?e.message:'fileError',currentFile,'prepare');else if(e.message==='attachment_text_limit')report(e.message);else if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
    finally{busy=false;if(!disposed)syncControls()}
   };input.click()
  }

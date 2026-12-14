@@ -36,7 +36,8 @@ test('large or disabled visual PDF fallback refuses whole attachment rather than
 test('queued jobs reject public attachments; UI reuses consent and caps total page slots',()=>{
  const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8'),api=readFileSync(new URL('../api/chat.js',import.meta.url),'utf8');
  assert.ok(ui.includes('slots:limits.count-files.length-batch.length'));
- assert.ok(ui.includes('allowImages:config.public_images===true'));
+ assert.ok(ui.includes('allowImages=publicMode&&config.public_images===true'));
+ assert.ok(ui.includes('slots:limits.count-files.length-batch.length,allowImages'));
  assert.ok(ui.includes('files.length+batch.length>limits.count'));
  assert.equal(api.split('if(b.attachment_ids!==undefined||b.public_attachments!==undefined)').length-1,2);
 });
