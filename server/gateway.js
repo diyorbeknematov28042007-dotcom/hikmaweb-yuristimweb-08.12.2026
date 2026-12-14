@@ -91,7 +91,10 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(mediaIds.length)text+='\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]';
  if(publicFiles.count)text+='\n'+publicAttachmentMarker(publicFiles.count);
  const messages=[...context,{role:'user',content:publicDocumentContext(text,publicFiles.documents)}];
- const {reserve,tokens}=mediaIds.length?imageBudget(config,messages,prompt):{reserve:reservation(config,messages,prompt),tokens:publicFiles.images.length?Number(config.max_input_tokens)+Number(config.max_output_tokens):admissionTokens(config,messages,prompt)};
+ // Public material is explicitly consented and free. Count its real multimodal
+ // tokens before creating history/reservations; UTF-8 byte count is not token count.
+ const publicInput=publicFiles.count?await verifyGeminiPublicImageTokens(config,messages,prompt,publicFiles.images,signal):null;
+ const {reserve,tokens}=mediaIds.length?imageBudget(config,messages,prompt):publicInput!==null?{reserve:0,tokens:publicInput+256+Number(config.max_output_tokens)}:{reserve:reservation(config,messages,prompt),tokens:admissionTokens(config,messages,prompt)};
  let imageMessage=null;
  thread=check(await a.rpc(durable?'stage515_begin':'stage2_begin',{...(durable?{p_durable:true}:{}),p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
  const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false;
@@ -125,7 +128,6 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
    await verifyOpenAIImageTokens(config,messages,prompt,imageMessage,controller.signal);
    if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   }
-  if(publicFiles.images.length)await verifyGeminiPublicImageTokens(config,messages,prompt,publicFiles.images,controller.signal);
   for await(const event of providerStream(config,messages,prompt,controller.signal,fetch,{imageMessage,publicImages:publicFiles.images})){
    observed=true;
    if(controller.signal.aborted)throw new GatewayError('cancelled');

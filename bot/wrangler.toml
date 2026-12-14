@@ -25,3 +25,7 @@ max_batch_timeout = 0
 max_concurrency = 2
 max_retries = 2
 retry_delay = 5
+
+# Branch previews inherit no production secrets, D1, queue or webhook settings.
+# A full bot preview needs its own test bot and explicitly configured test resources.
+[previews]

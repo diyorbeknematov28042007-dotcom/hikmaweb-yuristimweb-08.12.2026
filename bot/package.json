@@ -1,0 +1,13 @@
+{
+  "name": "yuristim-telegram-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy --config wrangler.toml",
+    "preview": "wrangler preview --config wrangler.toml",
+    "check": "wrangler deploy --dry-run --config wrangler.toml"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

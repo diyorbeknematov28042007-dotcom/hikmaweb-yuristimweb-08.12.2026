@@ -1,6 +1,17 @@
 // Direct, short-lived WebSocket session. No permanent key, persistent audio or transcripts.
 const LIVE_MODEL='gemini-3.8-live';
 const SOCKET='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+let activeLive=null,pendingRelease=Promise.resolve();
+export async function requestLiveGrant(api,body,signal){
+ // An ambiguous HTTP response reuses the same request ID. The backend replays
+ // only its short-lived grant, never requests a second provider token.
+ for(let attempt=0;;attempt++){
+  try{return await api('live_token',body,signal)}catch(e){
+   if(signal?.aborted||attempt>=2||!(e instanceof TypeError||e.message==='live_pending'))throw e;
+   await new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'))};const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},500*(attempt+1));signal?.addEventListener('abort',abort,{once:true})});
+  }
+ }
+}
 export function liveSocketUrl(grant,now=Date.now()){
  if(grant?.model!==LIVE_MODEL||typeof grant.token!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(grant.token)||grant.seconds!==120||!Number.isFinite(Date.parse(grant.expires_at))||Date.parse(grant.expires_at)<=now||Date.parse(grant.expires_at)>now+125000)throw Error('live_invalid');
  const u=new URL(SOCKET);u.searchParams.set('access_token',grant.token);return u.href;
@@ -32,7 +43,7 @@ export function voiceLevel(samples){
  return count?Math.min(1,Math.sqrt(sum/count)*3):0;
 }
 export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},onSeconds=()=>{},onLevel=()=>{}}){
- let closed=false,ready=false,muted=false,started=false,ctx=null,stream=null,socket=null,source=null,worklet=null,gain=null,nextTime=0,timer=null,connectTimer=null,deadline=0,thinkingTimer=null,heardSpeech=false,lastSpeech=0;
+ let closed=false,ready=false,muted=false,started=false,ctx=null,stream=null,socket=null,source=null,worklet=null,gain=null,nextTime=0,timer=null,connectTimer=null,deadline=0,thinkingTimer=null,heardSpeech=false,lastSpeech=0,sessionId=null;
  const players=new Set(),controller=new AbortController();
  function level(n){try{onLevel(n)}catch{}}
  function clearThinking(){clearTimeout(thinkingTimer);thinkingTimer=null;heardSpeech=false;lastSpeech=0}
@@ -40,6 +51,8 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  function clearPlayback(){for(const p of players){try{p.stop();p.disconnect()}catch{}}players.clear();nextTime=ctx?.currentTime||0}
  function close(reason='stopped'){
   if(closed)return;closed=true;ready=false;controller.abort();clearTimeout(connectTimer);clearInterval(timer);clearThinking();level(0);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide);
+  if(activeLive===close)activeLive=null;
+  if(sessionId)pendingRelease=api('live_session',{session_id:sessionId,state:'closed'}).catch(()=>{});
   clearPlayback();if(worklet){worklet.port.onmessage=null;worklet.port.close();try{worklet.disconnect()}catch{}}
   for(const node of [source,gain])try{node?.disconnect()}catch{}
   stream?.getTracks().forEach(t=>t.stop());
@@ -56,15 +69,21 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  function play(data,mime){
   if(closed||!ctx)return;if(typeof mime!=='string'||!/^audio\/pcm(?:;rate=24000)?$/.test(mime))throw Error('live_audio_invalid');
   const floats=decodePCM(data);clearThinking();level(voiceLevel(floats));const buffer=ctx.createBuffer(1,floats.length,24000);buffer.copyToChannel(floats,0);
-  const at=Math.max(ctx.currentTime+.025,nextTime);if(at+buffer.duration-ctx.currentTime>8)throw Error('live_buffer_limit');
+  const at=Math.max(ctx.currentTime+.025,nextTime);if(at+buffer.duration-ctx.currentTime>30)throw Error('live_buffer_limit');
   const p=ctx.createBufferSource();p.buffer=buffer;p.connect(ctx.destination);players.add(p);p.onended=()=>{players.delete(p);p.disconnect();if(!players.size&&!closed&&ready){level(0);onState(muted?'muted':'listening')}};p.start(at);nextTime=at+buffer.duration;onState('speaking');
  }
  let messages=Promise.resolve();
  async function receive(e){
   const raw=typeof e.data==='string'?e.data:await e.data.text();
   if(closed)return;if(raw.length>1000000)throw Error('live_message_limit');
-  const x=JSON.parse(raw);if(x.error||x.goAway){close(x.goAway?'expired':'error');return}
-  if(Object.hasOwn(x,'setupComplete')){if(ready)return;ready=true;clearTimeout(connectTimer);onState(muted?'muted':'listening');worklet.port.postMessage(!muted);return}
+  const x=JSON.parse(raw);if(x.error||x.goAway){close(x.goAway?'expired':x.error?.code===429||x.error?.status==='RESOURCE_EXHAUSTED'?'providerLimit':'error');return}
+  if(Object.hasOwn(x,'setupComplete')){
+   if(ready)return;
+   const ack=await api('live_session',{session_id:sessionId,state:'active'},controller.signal);
+   if(closed)return;if(ack?.updated!==true)throw Error('live_expired');
+   ready=true;clearTimeout(connectTimer);onState(muted?'muted':'listening');worklet.port.postMessage(!muted);
+   const tick=()=>{const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));onSeconds(seconds);if(!seconds)close('expired')};timer=setInterval(tick,250);tick();return;
+  }
   if(!ready)return;
   const s=x.serverContent;if(!s)return;
   if(s.interrupted){clearPlayback();clearThinking();level(0);onState(muted?'muted':'listening')}
@@ -77,6 +96,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
   if(closed||started)return;started=true;onState('connecting');
   try{
    if(!supportedLive())throw Error('live_unsupported');
+   activeLive?.();activeLive=close;
    document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',hide);if(document.hidden){close();return}
    // Create/resume audio context directly from user gesture; permission before token issuance.
    const A=window.AudioContext||window.webkitAudioContext;ctx=new A();await ctx.resume();
@@ -86,15 +106,17 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    await ctx.audioWorklet.addModule('/live-pcm-worklet.js');if(closed)return;
    source=ctx.createMediaStreamSource(stream);worklet=new AudioWorkletNode(ctx,'yuristim-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});gain=ctx.createGain();gain.gain.value=0;source.connect(worklet);worklet.connect(gain);gain.connect(ctx.destination);worklet.port.postMessage(false);
    worklet.port.onmessage=e=>{if(!ready||muted||closed)return;try{trackInput(e.data);send({realtimeInput:{audio:{data:pcmBase64(e.data),mimeType:'audio/pcm;rate=16000'}}})}catch{close('error')}};
-   const grant=await api('live_token',{lang,consent:'public_voice_v1'},controller.signal);if(closed)return;
+   await pendingRelease;if(closed)return;
+   sessionId=crypto.randomUUID();
+   const grant=await requestLiveGrant(api,{lang,consent:'public_voice_v1',session_id:sessionId},controller.signal);if(closed)return;
+   if(grant.session_id!==sessionId)throw Error('live_invalid');
    deadline=Date.parse(grant.expires_at);const url=liveSocketUrl(grant),setup=liveSetup(grant);socket=new WebSocket(url);
    connectTimer=setTimeout(()=>close('error'),12000);
    socket.onopen=()=>{if(!closed)send(setup)};
    socket.onmessage=e=>{messages=messages.then(()=>receive(e)).catch(()=>close('error'))};
    socket.onerror=()=>close('error');socket.onclose=()=>close(ready?'stopped':'error');
    if(document.hidden){close();return}
-   const tick=()=>{const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));onSeconds(seconds);if(!seconds)close('expired')};timer=setInterval(tick,250);tick();
-  }catch(e){close(e?.name==='NotAllowedError'?'permission':e?.message==='rate_limited'?'limit':e?.message==='live_provider_limit'?'providerLimit':e?.message==='live_unavailable'?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
+  }catch(e){close(e?.name==='NotAllowedError'?'permission':['rate_limited','live_attempt_limit'].includes(e?.message)?'limit':e?.message==='live_expired'?'expired':e?.message==='live_in_progress'?'inProgress':e?.message==='live_capacity'?'capacity':e?.message==='live_provider_limit'?'providerLimit':['live_unavailable','live_unsupported'].includes(e?.message)?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
  }
  function toggleMute(){
   if(closed||!ready)return muted;muted=!muted;stream?.getAudioTracks().forEach(t=>{t.enabled=!muted});worklet?.port.postMessage(!muted);

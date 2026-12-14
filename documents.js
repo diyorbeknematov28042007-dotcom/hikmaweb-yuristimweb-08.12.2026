@@ -1,7 +1,12 @@
 // Local document processing. No file bytes are sent to third-party conversion services.
+import {PUBLIC_TEXT_BYTES,PUBLIC_FILE_BYTES,selectedImageMime} from './attachment-policy.js';
 const cache=new Map();
 function loadScript(url){if(!cache.has(url))cache.set(url,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>{cache.delete(url);reject(Error('fileError'))};document.head.append(s)}));return cache.get(url)}
 export const isSupported=name=>/\.(txt|md|csv|json|pdf|docx)$/i.test(name);
+async function openLocalPdf(file){
+ const pdfjs=await import('/vendor/pdf/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdf/pdf.worker.mjs';
+ return pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true,maxImageSize:16000000,enableXfa:false,standardFontDataUrl:'/vendor/pdf/standard_fonts/',cMapUrl:'/vendor/pdf/cmaps/',cMapPacked:true,wasmUrl:'/vendor/pdf/wasm/'});
+}
 export function verifyZipLimits(bytes,maxExpanded=30*1024*1024){
  const d=new DataView(bytes);let end=-1;for(let i=d.byteLength-22;i>=Math.max(0,d.byteLength-65557);i--){if(d.getUint32(i,true)===0x06054b50){end=i;break}}
  if(end<0)throw Error('fileError');const count=d.getUint16(end+10,true),size=d.getUint32(end+12,true),offset=d.getUint32(end+16,true);if(count===65535||count>2000||offset+size>end)throw Error('fileError');
@@ -10,8 +15,7 @@ export function verifyZipLimits(bytes,maxExpanded=30*1024*1024){
 export async function extractDocument(file,limit=90000){
  if(!isSupported(file.name))throw Error('fileError');let text='';
  if(/\.pdf$/i.test(file.name)){
-  const pdfjs=await import('/vendor/pdf/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdf/pdf.worker.mjs';
-  const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true});
+  const task=await openLocalPdf(file);
   try{const pdf=await task.promise;if(pdf.numPages>150)throw Error('fileError');for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();text+='[PAGE '+n+']\n'+content.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('')+'\n';if(text.length>limit)throw Error('fileError');page.cleanup()}if(!text.replace(/\[PAGE \d+\]/g,'').trim())throw Error('scanUnsupported')}finally{await task.destroy()}
  }else if(/\.docx$/i.test(file.name)){
   const bytes=await file.arrayBuffer();verifyZipLimits(bytes);await loadScript('/vendor/mammoth.js');const result=await window.mammoth.extractRawText({arrayBuffer:bytes});text=result.value;
@@ -28,7 +32,8 @@ export async function downloadWord(text){
 
  // Re-encode selected public images locally; strip original EXIF and other metadata.
  export async function preparePublicImage(file){
-  if(!file||file.size<1||file.size>5*1024*1024||!/^image\/(jpeg|png|webp)$/.test(file.type))throw Error('fileError');
+  if(!file||file.size<1||file.size>PUBLIC_FILE_BYTES)throw Error('fileError');
+  selectedImageMime(file);
   const url=URL.createObjectURL(file);
   try{
    const img=new Image();
@@ -48,12 +53,9 @@ export async function downloadWord(text){
 
 // A bounded visual fallback for public PDFs, including mixed text/scanned pages.
 // Do not silently omit unreadable pages or send any original PDF bytes.
-export async function preparePublicPdf(file,{textBytes=6000,slots=3,allowImages=false,openPdf,makeCanvas=()=>document.createElement('canvas')}={}){
- if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>5*1024*1024||!/\.pdf$/i.test(file.name)||!Number.isSafeInteger(slots)||slots<1||slots>3||!Number.isSafeInteger(textBytes)||textBytes<0||textBytes>6000)throw Error('fileError');
- const task=await (openPdf|| (async f=>{
-  const pdfjs=await import('/vendor/pdf/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdf/pdf.worker.mjs';
-  return pdfjs.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true,maxImageSize:16000000,enableXfa:false});
- }))(file);
+export async function preparePublicPdf(file,{textBytes=PUBLIC_TEXT_BYTES,slots=3,allowImages=false,openPdf,makeCanvas=()=>document.createElement('canvas')}={}){
+ if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>PUBLIC_FILE_BYTES||!/\.pdf$/i.test(file.name)||!Number.isSafeInteger(slots)||slots<1||slots>3||!Number.isSafeInteger(textBytes)||textBytes<0||textBytes>PUBLIC_TEXT_BYTES)throw Error('fileError');
+ const task=await (openPdf||openLocalPdf)(file);
  try{
   const pdf=await task.promise;
   if(!Number.isSafeInteger(pdf.numPages)||pdf.numPages<1||pdf.numPages>150)throw Error('fileError');
@@ -66,7 +68,7 @@ export async function preparePublicPdf(file,{textBytes=6000,slots=3,allowImages=
     // little text use the visual route, rather than pretending the scan was read.
     if(pageText.trim().length<40){visual=true;break}
     text+='[PAGE '+n+']\n'+pageText+'\n';
-    if(new TextEncoder().encode(text).length>textBytes){visual=true;break}
+    if(new TextEncoder().encode(text).length>textBytes)throw Error('attachment_text_limit');
    }finally{page.cleanup()}
   }
   if(!visual&&text.trim())return [{text}];

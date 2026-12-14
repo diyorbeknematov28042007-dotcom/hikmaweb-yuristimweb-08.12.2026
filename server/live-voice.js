@@ -1,5 +1,6 @@
 // All authenticated, onboarded accounts may use the free-tier Gemini Live pilot. Separate from text generation and the credit ledger.
 import {GatewayError} from './providers.js';
+import {randomUUID} from 'node:crypto';
 export const LIVE_MODEL='gemini-3.8-live';
 export const LIVE_SECONDS=120;
 export const LIVE_CONSENT='public_voice_v1';
@@ -25,25 +26,47 @@ export async function authorizeLive(a,user,{env=process.env}={}){
  if(r.data?.id!==user||r.data.onboarding_completed!==true)fail('unauthorized',403);
  return true;
 }
-async function rate(a,bucket,max,seconds){
- const r=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:max,p_seconds:seconds});
- if(r.error)fail('live_unavailable',503);
- if(r.data!==true)fail('rate_limited',429);
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export function liveRequestBody(body){
+ // Already-open pages from the previous release lack a client request ID.
+ // Keep their first connection working while they reload into the new client.
+ const id=body?.session_id===undefined?randomUUID():body.session_id;
+ if(!uuid(id))fail('invalid_request');
+ return {...body,session_id:id};
 }
-export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now,fetcher=fetch,authorize=authorizeLive}={}){
+export async function updateLiveSession(a,user,id,state){
+ if(!uuid(id)||!['active','closed','failed'].includes(state))fail('invalid_request');
+ const r=await a.rpc('live_voice_update_v1',{p_user:user,p_session:id,p_state:state});
+ if(r.error)fail('live_unavailable',503);
+ return r.data===true;
+}
+export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now,fetcher=fetch,authorize=authorizeLive,signal}={}){
  await authorize(a,user,{env});
  if(body?.consent!==LIVE_CONSENT||!['uz','ru','en'].includes(body.lang))fail('live_consent_required');
- // Global and per-account caps bound issuance, not billed tokens. Confirm provider free tier before rollout.
- await rate(a,'live-voice:user:'+user,3,180);
- await rate(a,'live-voice:global',6,600);
+ if(!uuid(body.session_id))fail('invalid_request');
+ const lease=await a.rpc('live_voice_admit_v1',{p_user:user,p_session:body.session_id,p_lang:body.lang});
+ if(lease.error)fail('live_unavailable',503);
+ if(lease.data?.state==='ready')return lease.data.grant;
+ if(lease.data?.state!=='admitted'){
+  const codes={pending:['live_pending',409],busy:['live_in_progress',409],full:['live_capacity',429],limited:['live_attempt_limit',429],expired:['live_expired',409],invalid:['invalid_request',400]};
+  const [code,status]=codes[lease.data?.state]||['live_unavailable',503];fail(code,status);
+ }
  const now=clock(),payload=liveTokenRequest(body.lang,now);
+ try{
+ if(signal?.aborted)fail('cancelled',499);
  let r;
- try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
+ try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)})}catch{fail(signal?.aborted?'cancelled':'live_unavailable',signal?.aborted?499:502)}
+ if(signal?.aborted)fail('cancelled',499);
  if(!r.ok)fail(r.status===429?'live_provider_limit':'live_unavailable',r.status===429?429:502);
  const data=await r.json().catch(()=>null);
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
  // Return only the single-use token. Never log response, permanent key, audio or transcript.
- return {token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,seconds:LIVE_SECONDS};
+ const grant={token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,connect_before:payload.newSessionExpireTime,seconds:LIVE_SECONDS,session_id:body.session_id};
+ const saved=await a.rpc('live_voice_ready_v1',{p_user:user,p_session:body.session_id,p_grant:grant});
+ if(saved.error||saved.data!==true)fail('live_unavailable',503);
+ if(signal?.aborted)fail('cancelled',499);
+ return grant;
+ }catch(e){await updateLiveSession(a,user,body.session_id,'failed').catch(()=>{});throw e}
 }
 
 export async function liveNoticeStatus(a,user){
