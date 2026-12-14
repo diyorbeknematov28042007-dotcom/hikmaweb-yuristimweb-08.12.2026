@@ -11,7 +11,7 @@ const check=(b=body,platform='web',durable=false,c=config,e=env)=>validatePublic
 test('public documents require explicit consent, strict limits, free Gemini configuration and synchronous client',()=>{
  assert.equal(publicAttachmentEnabled(config,env),true);
  assert.deepEqual(check(),{documents:['Public law material.'],images:[],count:1});
- for(const b of [{...body,public_attachment_consent:false},{...body,general_question:false},{...body,regenerate:true},{...body,attachment_ids:[]},{...body,public_attachments:[{kind:'text',text:'JSHSHIR'}]},{...body,public_attachments:[{kind:'text',text:'x'.repeat(6001)}]},{...body,public_attachments:Array(4).fill(body.public_attachments[0])}])assert.throws(()=>check(b));
+ for(const b of [{...body,public_attachment_consent:false},{...body,general_question:false},{...body,regenerate:true},{...body,attachment_ids:[]},{...body,public_attachments:[{kind:'text',text:'JSHSHIR'}]},{...body,public_attachments:[{kind:'text',text:'x'.repeat(90001)}]},{...body,public_attachments:Array(4).fill(body.public_attachments[0])}])assert.throws(()=>check(b));
  assert.throws(()=>check(body,'bot'));assert.throws(()=>check(body,'mini',true));assert.throws(()=>check(body,'web',false,{...config,mode:'work'}));
  assert.equal(publicDocumentContext('question',['public text']),'question\n\n[PUBLIC DOCUMENT 1]\npublic text\n[/PUBLIC DOCUMENT]');
  assert.ok(!publicAttachmentMarker(1).includes('public text'));

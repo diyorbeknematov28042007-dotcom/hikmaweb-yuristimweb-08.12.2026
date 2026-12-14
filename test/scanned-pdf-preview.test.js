@@ -31,7 +31,7 @@ test('large or disabled visual PDF fallback refuses whole attachment rather than
  const b=fixture(['']);
  await assert.rejects(preparePublicPdf(file,{...b,allowImages:false}),{message:'scanUnsupported'});
  const c=fixture(['x'.repeat(1000)]);
- await assert.rejects(preparePublicPdf(file,{...c,textBytes:10,allowImages:false}),{message:'scanUnsupported'});
+ await assert.rejects(preparePublicPdf(file,{...c,textBytes:10,allowImages:false}),{message:'attachment_text_limit'});
 });
 test('queued jobs reject public attachments; UI reuses consent and caps total page slots',()=>{
  const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8'),api=readFileSync(new URL('../api/chat.js',import.meta.url),'utf8');
