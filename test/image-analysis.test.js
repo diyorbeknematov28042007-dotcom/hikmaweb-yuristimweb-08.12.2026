@@ -50,6 +50,6 @@ test('gateway orders reserve, capacity, budget, image claim, preflight and gener
  const s=readFileSync(new URL('../server/gateway.js',import.meta.url),'utf8');
  const a=s.indexOf("thread=check(await a.rpc(durable?"),b=s.indexOf('const attempt=await admit',a),c=s.indexOf('await authorizeBudget(a,user,requestId,attempt)',b),d=s.indexOf('imageMessage=await claimImageMessage',c),e=s.indexOf('await verifyOpenAIImageTokens',d),f=s.indexOf('for await(const event of providerStream',e);
  assert.ok(a>=0&&b>a&&c>b&&d>c&&e>d&&f>e);
- assert.match(s,/mediaIds.length\?\{retry:false,delay:0\}/);
+ assert.match(s,/\(mediaIds.length\|\|publicFiles.count\)\?\{retry:false,delay:0\}/);
  assert.match(s,/attachment_reattach_required/);
 });
