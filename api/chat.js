@@ -1,4 +1,4 @@
-import {observeRequest,observeStreamError} from '../server/telemetry.js';
+import {observeRequest,observeStreamError,observeGatewayError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,containsPreviewPrivateData,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {linkedTelegramAccount} from '../server/telegram-account.js';
@@ -10,7 +10,7 @@ import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
-import {authorizeLive,issueLiveToken,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
+import {authorizeLive,issueLiveToken,updateLiveSession,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -76,9 +76,14 @@ export default async function handler(req,res){
    return res.json({acknowledged,version:LIVE_CONSENT});
   }
   if(action==='live_token'){
-   await limit(a,user,'live_token',3);
+   await limit(a,user,'live_token',30);
    if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403);
    return res.json(await issueLiveToken(a,user,b));
+  }
+  if(action==='live_session'){
+   await limit(a,user,'live_session',30);
+   if(!['active','closed'].includes(b.state))throw new GatewayError('invalid_request');
+   return res.json({updated:await updateLiveSession(a,user,b.session_id,b.state)});
   }
   if(action==='attachment_capability'){
    await limit(a,user,'attachment_capability',12);
@@ -243,5 +248,5 @@ export default async function handler(req,res){
   const emit=e=>{if(!started){started=true;res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('X-Accel-Buffering','no');res.flushHeaders?.()}send(res,e)};
   try{await runGeneration(a,user,b,b.platform==='mini'?'mini':'web',emit,controller.signal);if(!res.writableEnded)res.end()}
   catch(e){if(started){observeStreamError(e.code);emit({type:'error',code:e.code||'failed'});if(!res.writableEnded)res.end()}else throw e}
- }catch(e){if(!res.headersSent)return res.status(e.status||503).json({code:e.code||'failed'});if(!res.writableEnded)res.end()}
+ }catch(e){observeGatewayError(e.code);if(!res.headersSent)return res.status(e.status||503).json({code:e.code||'failed'});if(!res.writableEnded)res.end()}
 }
