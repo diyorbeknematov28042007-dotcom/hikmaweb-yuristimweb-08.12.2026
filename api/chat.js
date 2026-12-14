@@ -11,7 +11,8 @@ import {notifyCancellation} from '../server/cancellation.js';
 import {PREVIEW_NOTICE_VERSION,previewNoticeAcknowledged,requirePreviewNotice} from '../server/preview-notice.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
-import {authorizeLive,issueLiveToken,liveRequestBody,updateLiveSession,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
+import {authorizeLive,issueLiveToken,liveRequestBody,updateLiveSession,liveNoticeStatus,writeLiveNotice,liveRelayConfig,LIVE_CONSENT} from '../server/live-voice.js';
+import {liveCreditQuote,issueLiveCreditGrant,liveRelayAuthorized,handleLiveRelay,updateMeteredLive} from '../server/live-credits.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -22,6 +23,11 @@ export default async function handler(req,res){
  const bot=['bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_jobs','bot_cancel','bot_notice_status','bot_notice_ack','bot_notice_revoke'].includes(action);
  const a=db();
  try{
+  if(['live_relay_claim','live_relay_turn','live_relay_finish'].includes(action)){
+   if(!liveRelayAuthorized(req))throw new GatewayError('unauthorized',403);
+   if(action==='live_relay_claim'&&!liveRelayConfig())throw new GatewayError('live_unavailable',503);
+   return res.json(await handleLiveRelay(a,b));
+  }
   if(action==='ops_check'){
    if(!botAuthorized(req))throw new GatewayError('unauthorized',403);
    if(!isOpsAdmin(b.telegram_id))throw new GatewayError('unauthorized',403);
@@ -65,7 +71,11 @@ export default async function handler(req,res){
   }
   if(action==='live_capability'){
    await limit(a,user,'live_capability',12);
-   try{await authorizeLive(a,user);const acknowledged=await liveNoticeStatus(a,user);return res.json({enabled:true,acknowledged,version:LIVE_CONSENT})}catch{return res.json({enabled:false})}
+   try{
+    await authorizeLive(a,user);
+    const [acknowledged,creditCap]=await Promise.all([liveNoticeStatus(a,user),liveRelayConfig()?liveCreditQuote(a):0]);
+    return res.json({enabled:true,acknowledged,version:LIVE_CONSENT,credit_cap:creditCap});
+   }catch{return res.json({enabled:false})}
   }
   if(action==='live_notice_ack'||action==='live_notice_revoke'){
    await limit(a,user,action,10);
@@ -78,17 +88,22 @@ export default async function handler(req,res){
    await limit(a,user,'live_token',30);
    if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403);
    const tokenBody=liveRequestBody(b);
+   const metered=process.env.LIVE_VOICE_METERED_ENABLED==='true';
    const controller=new AbortController();
-   const release=()=>updateLiveSession(a,user,tokenBody.session_id,'closed').catch(()=>{});
+   const release=()=> (metered?updateMeteredLive:updateLiveSession)(a,user,tokenBody.session_id,'closed').catch(()=>{});
    res.once('close',()=>{if(!res.writableEnded){controller.abort();release()}});
    if(res.destroyed)controller.abort();
-   try{return res.json(await issueLiveToken(a,user,tokenBody,{signal:controller.signal}))}
+   try{
+    if(controller.signal.aborted)throw new GatewayError('cancelled',499);
+    return res.json(metered?await issueLiveCreditGrant(a,user,tokenBody):await issueLiveToken(a,user,tokenBody,{signal:controller.signal}));
+   }
    finally{if(controller.signal.aborted)await release()}
   }
   if(action==='live_session'){
    await limit(a,user,'live_session',30);
    if(!['active','closed'].includes(b.state))throw new GatewayError('invalid_request');
-   return res.json({updated:await updateLiveSession(a,user,b.session_id,b.state)});
+   const update=process.env.LIVE_VOICE_METERED_ENABLED==='true'||b.metered===true?updateMeteredLive:updateLiveSession;
+   return res.json({updated:await update(a,user,b.session_id,b.state)});
   }
   if(action==='attachment_diagnostic'){
    await limit(a,user,action,10);
@@ -143,8 +158,8 @@ export default async function handler(req,res){
    const cfg=await a.from('ai_modes').select('enabled,free_preview,provider').eq('mode',b.mode).single();
    if(cfg.error)throw new GatewayError('database_error',503);
    if(!cfg.data.enabled)return res.json({state:'mode_unavailable'});
-   if(cfg.data.free_preview)await requirePreviewNotice(a,user,b.general_question);
-   if(cfg.data.free_preview&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
+   if(b.mode==='chat')await requirePreviewNotice(a,user,b.general_question);
+   if(b.mode==='chat'&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
    const sid=sessionId(String(req.headers.authorization||'').slice(7));if(!sid)throw new GatewayError('session_expired',401);
    const q=await a.rpc('stage512_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true,p_canary:canary});
    if(q.error)throw new GatewayError('database_error',503);
@@ -199,9 +214,16 @@ export default async function handler(req,res){
   if(action==='credit_history'){
    await limit(a,user,'credit_history',30);
    const offset=Number.isInteger(b.offset)?Math.max(0,Math.min(b.offset,10000)):0;
-   let q=a.from('credit_events').select('id,kind,amount,balance_delta,created_at,request_id').eq('user_id',user);
-   if(b.kind!==undefined){if(!['grant','reserve','charge','refund','expire'].includes(b.kind))throw new GatewayError('invalid_request',400);q=q.eq('kind',b.kind)}
-   const out=await q.order('id',{ascending:false}).range(offset,offset+49);if(out.error)throw new GatewayError('database_error',503);return res.json({events:out.data});
+   if(b.kind!==undefined&&!['grant','reserve','charge','refund','expire'].includes(b.kind))throw new GatewayError('invalid_request',400);
+   const read=live=>{
+    let q=a.from('credit_events').select('id,kind,amount,balance_delta,created_at,request_id'+(live?',live_session_id':'')).eq('user_id',user);
+    if(b.kind!==undefined)q=q.eq('kind',b.kind);
+    return q.order('id',{ascending:false}).range(offset,offset+49);
+   };
+   let out=await read(true);
+   if(out.error?.code==='42703')out=await read(false);
+   if(out.error)throw new GatewayError('database_error',503);
+   return res.json({events:out.data});
   }
   if(action==='usage_history'){
    await limit(a,user,'usage_history',30);

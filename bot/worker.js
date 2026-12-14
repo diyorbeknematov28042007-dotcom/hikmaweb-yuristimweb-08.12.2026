@@ -1,3 +1,5 @@
+import {relayLive} from './live-relay.js';
+
 const messages={
  uz:{welcome:'Assalomu alaykum! Yuristim AI bilan huquqiy savollaringizni muhokama qiling. Bot faqat Muloqot rejimida ishlaydi.',register:'Yuristimga xush kelibsiz! Savol yuborish uchun avval hisobingizni yarating va Telegramni bog‘lang.',open:'Yuristimni ochish',login:'Kirish yoki ro‘yxatdan o‘tish',new:'Yangi suhbat',chat:'Yuristim AI',lawyer:'Yurist topish',research:'Yuridik izlanish',services:'Interaktiv xizmatlar',work:'Ish rejimi',ask:'Huquqiy savolingizni yozing.',fresh:'Yangi suhbat boshlandi.',redirect:'Ushbu xizmat veb-sayt yoki Mini App orqali ishlaydi. Maxsus sahifa keyin ulanadi.',disabled:'AI xizmati hali faollashtirilmagan.',credits:'Kredit balansingiz yetarli emas.',busy:'Oldingi so‘rov hali yakunlanmagan.',error:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',balance:'Kredit balansi'},
  ru:{welcome:'Здравствуйте! Задавайте юридические вопросы Yuristim AI. Бот работает только в режиме общения.',register:'Добро пожаловать! Сначала создайте аккаунт и привяжите Telegram.',open:'Открыть Yuristim',login:'Войти или зарегистрироваться',new:'Новый чат',chat:'Yuristim AI',lawyer:'Найти юриста',research:'Юридический поиск',services:'Интерактивные услуги',work:'Рабочий режим',ask:'Напишите юридический вопрос.',fresh:'Новый чат начат.',redirect:'Этот сервис работает в веб-сайте или Mini App. Отдельная страница будет подключена позднее.',disabled:'AI пока не активирован.',credits:'Недостаточно кредитов.',busy:'Предыдущий запрос ещё выполняется.',error:'Не удалось выполнить запрос. Попробуйте снова.',balance:'Баланс кредитов'},
@@ -51,7 +53,8 @@ export default {async scheduled(event,env,ctx){
   if(message.body?.type!=='bot_drain_v1'){message.ack();continue}
   try{const q=await backend(env,'/api/chat',{action:'bot_drain'});if(!q.ok)throw Error('Drain unavailable');message.ack()}catch{message.retry({delaySeconds:5})}
  }
-},async fetch(request,env){
+},async fetch(request,env,ctx){
+ if(new URL(request.url).pathname.startsWith('/live/'))return relayLive(request,env,ctx);
  if(!env.TELEGRAM_WEBHOOK_SECRET||!env.TELEGRAM_BOT_TOKEN||!env.APP_URL)return new Response('Not configured',{status:503});
  if(request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
  let update;try{update=await request.json()}catch{return new Response('Bad request',{status:400})}

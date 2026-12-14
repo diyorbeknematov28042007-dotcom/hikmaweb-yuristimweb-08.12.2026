@@ -3,6 +3,18 @@ import {sourcePolicyPrompt} from './legal-source-policy.js';
 export class GatewayError extends Error {constructor(code,status=400){super(code);this.code=code;this.status=status}}
 export const modes=['chat','work'];
 export const validMode=(mode,platform)=>modes.includes(mode)&&(platform!=='bot'||mode==='chat');
+export function geminiKey(config,env=process.env){
+ if(config.mode==='chat'&&config.free_preview!==true){
+  return env.CHAT_CREDIT_BILLING_ENABLED==='true'&&env.GEMINI_PAID_PROJECT_VERIFIED==='true'?env.GEMINI_PAID_API_KEY?.trim()||'':'';
+ }
+ return env.GEMINI_API_KEY?.trim()||'';
+}
+// Status uses the configured maximum. The request reserves a smaller amount when possible.
+export function chatCreditCap(config){
+ const cap=Math.max(1,calculateCost(config,Number(config.max_input_tokens),Number(config.max_output_tokens)).credits);
+ if(cap>100000000)throw new GatewayError('pricing_unconfigured',503);
+ return cap;
+}
 export function calculateCost(config,input,output,cached=0){
  if(![input,output,cached].every(x=>Number.isSafeInteger(x)&&x>=0)||cached>input)throw new GatewayError('invalid_usage',502);
  if(config.free_preview===true){if(config.provider!=='gemini'||config.mode!=='chat')throw new GatewayError('pricing_unconfigured',503);return {usd:0,credits:0}}
@@ -76,7 +88,7 @@ export async function verifyGeminiPublicImageTokens(config,messages,prompt,publi
  const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
  let r;
  try{
-  r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':countTokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body,signal:requestSignal});
+  r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':countTokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey(config)},body,signal:requestSignal});
  }catch{
   if(signal?.aborted)throw new GatewayError('cancelled',499);
   throw new GatewayError('attachment_token_check_failed',502);
@@ -88,14 +100,15 @@ export async function verifyGeminiPublicImageTokens(config,messages,prompt,publi
  return data.totalTokens;
 }
 export async function* providerStream(config,messages,prompt,signal,fetcher=fetch,{imageMessage=null,publicImages=[]}={}){
- if(publicImages.length&&(imageMessage!==null||config.provider!=='gemini'||config.mode!=='chat'||config.free_preview!==true||config.model!=='gemini-3.5-flash-lite'||process.env.PUBLIC_IMAGE_PREVIEW_ENABLED!=='true'))throw new GatewayError('attachment_provider_disabled',503);
+ if(publicImages.length&&(imageMessage!==null||config.provider!=='gemini'||config.mode!=='chat'||!geminiKey(config)||config.model!=='gemini-3.5-flash-lite'||process.env.PUBLIC_IMAGE_PREVIEW_ENABLED!=='true'))throw new GatewayError('attachment_provider_disabled',503);
  if(imageMessage!==null&&(config.provider!=='openai'||config.mode!=='work'||config.free_preview!==false))throw new GatewayError('attachment_provider_disabled',503);
  const model=config.model;
  if(typeof model!=='string'||!/^[-\w.:]{1,100}$/.test(model))throw new GatewayError('model_unconfigured',503);
  let response;
  if(config.provider==='gemini'){
-  if(!process.env.GEMINI_API_KEY)throw new GatewayError('provider_unconfigured',503);
-  response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages),generationConfig:{maxOutputTokens:config.max_output_tokens,candidateCount:1}}),signal});
+  const key=geminiKey(config);
+  if(!key)throw new GatewayError('provider_unconfigured',503);
+  response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages),generationConfig:{maxOutputTokens:config.max_output_tokens,candidateCount:1}}),signal});
  }else if(config.provider==='openai'){
   if(!process.env.OPENAI_API_KEY)throw new GatewayError('provider_unconfigured',503);
   response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model,instructions:prompt,input:openAIInput(messages,imageMessage),stream:true,store:false,max_output_tokens:config.max_output_tokens,truncation:'disabled'}),signal});

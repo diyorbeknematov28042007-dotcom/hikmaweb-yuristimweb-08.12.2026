@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
-import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream,verifyOpenAIImageTokens,verifyGeminiPublicImageTokens,imageContextInstruction} from './providers.js';
+import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream,verifyOpenAIImageTokens,verifyGeminiPublicImageTokens,imageContextInstruction,chatCreditCap,geminiKey} from './providers.js';
 import {retrieveLiveLegalSources} from './live-legal-search.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
@@ -28,9 +28,24 @@ export async function limit(a,user,action,max=30){
  const ok=check(await a.rpc('take_auth_rate_limit',{p_bucket:'stage2:'+user+':'+action,p_limit:max,p_seconds:60}));
  if(!ok)throw new GatewayError('rate_limited',429);
 }
-export function formatStatus({balance,pro,modes}){return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>({mode:m.mode,free_preview:m.free_preview===true,public_documents:publicAttachmentEnabled(m),public_images:publicAttachmentEnabled(m)&&process.env.PUBLIC_IMAGE_PREVIEW_ENABLED==='true',enabled:!!(m.enabled&&m.model&&(m.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))}))}}
-export async function status(a,user){await limit(a,user,'status',60);return formatStatus(check(await a.rpc('stage21_status',{p_user:user})))}
-export async function bootstrap(a,user){await limit(a,user,'bootstrap',30);const b=check(await a.rpc('stage52_bootstrap',{p_user:user}));return {...b,status:formatStatus(b.status)}}
+export function formatStatus({balance,pro,modes}){
+ return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>{
+  const documents=publicAttachmentEnabled(m);
+  const enabled=Boolean(m.enabled&&m.model&&(m.provider==='gemini'?geminiKey(m):process.env.OPENAI_API_KEY));
+  const creditCap=enabled&&m.mode==='chat'&&!m.free_preview?chatCreditCap(m):0;
+  return {mode:m.mode,free_preview:m.free_preview===true,public_documents:documents,public_images:documents&&process.env.PUBLIC_IMAGE_PREVIEW_ENABLED==='true',enabled,credit_cap:creditCap};
+ })};
+}
+async function withChatPricing(a,s){
+ if(s.modes.some(m=>m.mode==='chat'&&m.enabled&&m.free_preview===false)&&process.env.CHAT_CREDIT_BILLING_ENABLED==='true'){
+  const chat=check(await a.from('ai_modes').select('mode,provider,model,enabled,free_preview,max_input_tokens,max_output_tokens,input_usd_per_million,output_usd_per_million,cached_input_usd_per_million,usd_uzs').eq('mode','chat').single());
+  if(!chat.free_preview)s.modes=s.modes.map(m=>m.mode==='chat'?{...chat,enabled:m.enabled&&chat.enabled}:m);
+  else s.modes=s.modes.map(m=>m.mode==='chat'?{...m,enabled:false}:m);
+ }
+ return formatStatus(s);
+}
+export async function status(a,user){await limit(a,user,'status',60);return withChatPricing(a,check(await a.rpc('stage21_status',{p_user:user})))}
+export async function bootstrap(a,user){await limit(a,user,'bootstrap',30);const b=check(await a.rpc('stage52_bootstrap',{p_user:user}));return {...b,status:await withChatPricing(a,b.status)}}
 export async function ownedThread(a,user,id){if(!uuid(id))throw new GatewayError('invalid_request');const row=check(await a.from('ai_conversations').select('id,title,updated_at,archived_at').eq('user_id',user).eq('id',id).is('deleted_at',null).maybeSingle());if(!row)throw new GatewayError('thread_not_found',404);return row}
 export async function history(a,user,id,afterId=null){if(!uuid(id)||afterId!==null&&!/^\d{1,18}$/.test(String(afterId)))throw new GatewayError('invalid_request');return check(await a.rpc('stage52_history',{p_user:user,p_thread:id,p_after:afterId===null?null:String(afterId)}))}
 export async function botThread(a,user){
@@ -63,29 +78,31 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  await limit(a,user,'generate',12);
  check(await a.rpc('stage2_recover_stale',{p_user:user}));
  const config=check(await a.from('ai_modes').select('*').eq('mode',mode).single());
- if(!config.enabled||!config.model||!(config.provider==='gemini'?process.env.GEMINI_API_KEY:process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
+ if(!config.enabled||!config.model||!(config.provider==='gemini'?geminiKey(config):process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
+ const publicChat=mode==='chat';
+ const metered=publicChat&&config.free_preview!==true;
+ const creditCap=metered?chatCreditCap(config):0;
  const capacity=check(await a.from('ai_capacity').select('enabled').eq('provider',config.provider).single());
  if(!capacity.enabled)throw new GatewayError('capacity_unconfigured',503);
  if(mediaIds.length){if(!visionConfigured(config))throw new GatewayError('attachment_provider_disabled',503);await authorizeAttachmentPilot(a,user);}
- const preview=config.free_preview===true;
  const publicFiles=validatePublicAttachments(body,platform,durable,config,containsPreviewPrivateData);
- if(preview)await requirePreviewNotice(a,user,body.general_question);
- if(preview&&!regenerate&&containsPreviewPrivateData(text))throw new GatewayError('free_preview_private',400);
+ if(publicChat)await requirePreviewNotice(a,user,body.general_question);
+ if(publicChat&&!regenerate&&containsPreviewPrivateData(text))throw new GatewayError('free_preview_private',400);
  let context=[];
  if(thread){
   await ownedThread(a,user,thread);
-  if(!preview)context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse();
+  if(!publicChat)context=check(await a.from('ai_messages').select('role,content').eq('conversation_id',thread).order('id',{ascending:false}).limit(32)).reverse();
   else if(regenerate){
    const last=check(await a.from('ai_messages').select('content').eq('conversation_id',thread).eq('role','user').order('id',{ascending:false}).limit(1).maybeSingle());
    if(!last)throw new GatewayError('invalid_regeneration');text=last.content;
   }
  }
- if(regenerate&&!preview){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
+ if(regenerate&&!publicChat){const at=context.map(x=>x.role).lastIndexOf('user');if(at<0)throw new GatewayError('invalid_regeneration');text=context[at].content;context=context.slice(0,at)}
  if(regenerate&&(text.includes('[YURISTIM_IMAGE_ATTACHMENT:')||text.includes('[YURISTIM_PUBLIC_ATTACHMENT:')))throw new GatewayError('attachment_reattach_required',409);
- if(preview&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
+ if(publicChat&&regenerate&&(!thread||containsPreviewPrivateData(text)))throw new GatewayError(!thread?'invalid_regeneration':'free_preview_private',400);
  let sources=[];
  // Both modes retrieve public evidence; the adapter never forwards raw case facts or files.
- const retrieve=preview?retrieveLiveLegalSources:retrieveSources;
+ const retrieve=publicChat?retrieveLiveLegalSources:retrieveSources;
  if(typeof retrieve==='function'){
   try{sources=normalizeLiveSources(await retrieve({question:text,lang:body.lang,signal}))}catch{/* Unavailable evidence is not verification. */}
  }
@@ -94,11 +111,17 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(mediaIds.length)text+='\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]';
  if(publicFiles.count)text+='\n'+publicAttachmentMarker(publicFiles.count);
  const messages=[...context,{role:'user',content:publicDocumentContext(text,publicFiles.documents)}];
- // Public material is explicitly consented and free. Count its real multimodal
- // tokens before creating history/reservations; UTF-8 byte count is not token count.
- const publicInput=publicFiles.count?await verifyGeminiPublicImageTokens(config,messages,prompt,publicFiles.images,signal):null;
+ // Count multimodal or metered input before calculating the reservation.
+ const publicInput=publicFiles.count||metered?await verifyGeminiPublicImageTokens(config,messages,prompt,publicFiles.images,signal):null;
  if(signal?.aborted)throw new GatewayError('cancelled',499);
- const {reserve,tokens}=mediaIds.length?imageBudget(config,messages,prompt):publicInput!==null?{reserve:0,tokens:publicInput+256+Number(config.max_output_tokens)}:{reserve:reservation(config,messages,prompt),tokens:admissionTokens(config,messages,prompt)};
+ let reserve,tokens;
+ if(mediaIds.length)({reserve,tokens}=imageBudget(config,messages,prompt));
+ else if(publicInput!==null){
+  const input=publicInput+256,output=Number(config.max_output_tokens);
+  reserve=metered?Math.max(1,calculateCost(config,input,output).credits):0;
+  if(reserve>creditCap)throw new GatewayError('pricing_unconfigured',503);
+  tokens=input+output;
+ }else{reserve=reservation(config,messages,prompt);tokens=admissionTokens(config,messages,prompt)}
  let imageMessage=null;
  thread=check(await a.rpc(durable?'stage515_begin':'stage2_begin',{...(durable?{p_durable:true}:{}),p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
  const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false;
@@ -123,7 +146,7 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
    const attempt=await admit(a,{user,requestId,tokens,signal:controller.signal,deadline:queueDeadline,emit});
    let observed=false;
    try{
-  if(preview)await requirePreviewNotice(a,user,body.general_question);
+  if(publicChat)await requirePreviewNotice(a,user,body.general_question);
   await authorizeBudget(a,user,requestId,attempt);
   if(controller.signal.aborted)throw new GatewayError('cancelled',499);
   if(mediaIds.length){

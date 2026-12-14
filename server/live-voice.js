@@ -7,7 +7,17 @@ export const LIVE_CONSENT='public_voice_v1';
 const endpoint='https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const fail=(code,status=400)=>{throw new GatewayError(code,status)};
 export function liveKey(env=process.env){return env.GEMINI_LIVE_API_KEY?.trim()||env.GEMINI_API_KEY?.trim()||''}
+export function liveRelayConfig(env=process.env){
+ if(env.LIVE_VOICE_METERED_ENABLED!=='true'||!env.LIVE_VOICE_RELAY_SECRET||env.LIVE_VOICE_RELAY_SECRET.length<32)return null;
+ try{
+  const url=new URL(env.LIVE_VOICE_RELAY_URL);
+  return url.protocol==='wss:'&&url.pathname==='/live/'&&!url.username&&!url.password&&!url.port&&!url.search&&!url.hash?url:null;
+ }catch{return null}
+}
 export function liveEnabled(env=process.env){
+ if(env.LIVE_VOICE_METERED_ENABLED==='true'){
+  return env.LIVE_VOICE_ENABLED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(liveRelayConfig(env));
+ }
  return env.LIVE_VOICE_ENABLED==='true'&&env.LIVE_VOICE_FREE_TIER_VERIFIED==='true'&&env.GEMINI_LIVE_MODEL===LIVE_MODEL&&Boolean(liveKey(env));
 }
 export function liveInstruction(lang){
@@ -26,16 +36,16 @@ export async function authorizeLive(a,user,{env=process.env}={}){
  if(r.data?.id!==user||r.data.onboarding_completed!==true)fail('unauthorized',403);
  return true;
 }
-const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export const liveSessionId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export function liveRequestBody(body){
  // Already-open pages from the previous release lack a client request ID.
  // Keep their first connection working while they reload into the new client.
  const id=body?.session_id===undefined?randomUUID():body.session_id;
- if(!uuid(id))fail('invalid_request');
+ if(!liveSessionId(id))fail('invalid_request');
  return {...body,session_id:id};
 }
 export async function updateLiveSession(a,user,id,state){
- if(!uuid(id)||!['active','closed','failed'].includes(state))fail('invalid_request');
+ if(!liveSessionId(id)||!['active','closed','failed'].includes(state))fail('invalid_request');
  const r=await a.rpc('live_voice_update_v1',{p_user:user,p_session:id,p_state:state});
  if(r.error)fail('live_unavailable',503);
  return r.data===true;
@@ -43,7 +53,7 @@ export async function updateLiveSession(a,user,id,state){
 export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now,fetcher=fetch,authorize=authorizeLive,signal}={}){
  await authorize(a,user,{env});
  if(body?.consent!==LIVE_CONSENT||!['uz','ru','en'].includes(body.lang))fail('live_consent_required');
- if(!uuid(body.session_id))fail('invalid_request');
+ if(!liveSessionId(body.session_id))fail('invalid_request');
  const lease=await a.rpc('live_voice_admit_v1',{p_user:user,p_session:body.session_id,p_lang:body.lang});
  if(lease.error)fail('live_unavailable',503);
  if(lease.data?.state==='ready')return lease.data.grant;

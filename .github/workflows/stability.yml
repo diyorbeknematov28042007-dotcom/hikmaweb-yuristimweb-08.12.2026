@@ -52,3 +52,13 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/schema/002_auth_security.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214020305_live_voice_sessions.sql
           { echo BEGIN\;; cat supabase/tests/live_voice_sessions.sql; echo ROLLBACK\;; } | psql -v ON_ERROR_STOP=1
+      - name: Live credits reserve, meter and refund regression
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/live_voice_credit_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/schema/003_stage02.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/schema/005_stage02_credit_audit.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/schema/008_stage02_pricing_snapshot.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/schema/023_global_budget.sql
+          psql -v ON_ERROR_STOP=1 -f docs/live-voice-notice.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215010000_live_voice_credits.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/live_voice_credits.sql

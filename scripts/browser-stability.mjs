@@ -92,6 +92,22 @@ try{
   await page.waitForFunction(value=>document.querySelector('.chat-input')?.value===value,draft,{timeout:3000});
   assert.equal(cancelledRequest,pending.postDataJSON().request_id);
  }finally{releaseGeneration();heldGeneration=null}
+ const baseMode=status.modes[0];
+ status.modes[0]={...baseMode,free_preview:false,credit_cap:120};
+ try{
+  await page.reload();
+  await page.evaluate(async()=>{const {mountChat}=await import('/chat-ui.js');window.disposeChat=mountChat({root:document.querySelector('#screen'),token:async()=>'synthetic',accountId:'11111111-1111-4111-8111-111111111111',onLogout:()=>{},lang:'uz',platform:'web'})});
+  await page.locator('.chat-status').waitFor({state:'hidden'});
+  await page.locator('.chat-input').fill('Synthetic metered question.');
+  const quote=page.locator('.chat-credit-cap');
+  await quote.waitFor({state:'visible'});
+  assert.match(await quote.textContent(),/120 kredit/);
+  await page.evaluate(()=>{window.confirm=()=>{throw Error('Unexpected per-question credit confirmation')}});
+  await page.getByRole('button',{name:'Yuborish',exact:true}).click();
+  await page.getByText('Synthetic response.',{exact:true}).waitFor();
+  assert.equal(request.text,'Synthetic metered question.');
+  assert.equal(request.credit_cap,undefined);
+ }finally{status.modes[0]=baseMode}
  const phoneImages=await page.evaluate(async()=>{
   const c=document.createElement('canvas');c.width=4032;c.height=3024;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#00865f');g.addColorStop(1,'#ffffff');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
   return ['image/jpeg','image/png','image/webp'].map(type=>({type,data:c.toDataURL(type,.85).split(',')[1]}));

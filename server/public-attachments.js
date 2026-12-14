@@ -1,11 +1,11 @@
 // Free-preview public attachments. Raw document text and images are not stored in chat history.
-import {GatewayError} from './providers.js';
+import {GatewayError,geminiKey} from './providers.js';
 import {imageDimensions} from './image-analysis.js';
 import {PUBLIC_TEXT_BYTES,PUBLIC_IMAGE_BYTES,PUBLIC_FILE_COUNT} from '../attachment-policy.js';
 export {PUBLIC_TEXT_BYTES,PUBLIC_IMAGE_BYTES,PUBLIC_FILE_COUNT};
 const fail=(code='attachment_invalid',status=400)=>{throw new GatewayError(code,status)};
 export function publicAttachmentEnabled(config,env=process.env){
- return config?.mode==='chat'&&config.provider==='gemini'&&config.free_preview===true&&config.enabled===true&&config.model==='gemini-3.5-flash-lite'&&Boolean(env.GEMINI_API_KEY);
+ return config?.mode==='chat'&&config.provider==='gemini'&&config.enabled===true&&config.model==='gemini-3.5-flash-lite'&&Boolean(geminiKey(config,env));
 }
 export function validatePublicAttachments(body,platform,durable,config,privateCheck,env=process.env){
  const raw=body.public_attachments;
