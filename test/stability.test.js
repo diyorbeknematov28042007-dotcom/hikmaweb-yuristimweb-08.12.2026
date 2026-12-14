@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PUBLIC_TEXT_BYTES,selectedImageMime} from '../attachment-policy.js';
 import {validatePublicAttachments} from '../server/public-attachments.js';
 import {verifyGeminiPublicImageTokens} from '../server/providers.js';
-import {issueLiveToken,updateLiveSession,LIVE_CONSENT,LIVE_MODEL} from '../server/live-voice.js';
+import {issueLiveToken,updateLiveSession,liveRequestBody,LIVE_CONSENT,LIVE_MODEL} from '../server/live-voice.js';
 import {requestLiveGrant} from '../live-voice.js';
 const id='33333333-3333-4333-8333-333333333333',user='11111111-1111-4111-8111-111111111111';
 const config={mode:'chat',provider:'gemini',model:'gemini-3.5-flash-lite',enabled:true,free_preview:true,max_input_tokens:12000};
@@ -62,4 +62,11 @@ test('closing during token admission releases the pending lease without contacti
  const db={rpc:async(name,args)=>{calls.push({name,args});if(name==='live_voice_admit_v1'){controller.abort();return {data:{state:'admitted'}}}return {data:true}}};
  await assert.rejects(issueLiveToken(db,user,body,{env,authorize:async()=>true,signal:controller.signal,fetcher:()=>{throw Error('unexpected provider call')}}),{code:'cancelled'});
  assert.equal(calls.at(-1).name,'live_voice_update_v1');assert.equal(calls.at(-1).args.p_state,'failed');
+});
+
+test('an already-open legacy client receives a server request ID without relaxing validation',()=>{
+ const legacy={lang:'uz',consent:LIVE_CONSENT},normalized=liveRequestBody(legacy);
+ assert.match(normalized.session_id,/^[0-9a-f-]{36}$/);assert.equal(legacy.session_id,undefined);
+ assert.equal(liveRequestBody(body).session_id,id);
+ for(const session_id of [null,'bad',0])assert.throws(()=>liveRequestBody({...legacy,session_id}),{code:'invalid_request'});
 });

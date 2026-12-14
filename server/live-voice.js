@@ -1,5 +1,6 @@
 // All authenticated, onboarded accounts may use the free-tier Gemini Live pilot. Separate from text generation and the credit ledger.
 import {GatewayError} from './providers.js';
+import {randomUUID} from 'node:crypto';
 export const LIVE_MODEL='gemini-3.8-live';
 export const LIVE_SECONDS=120;
 export const LIVE_CONSENT='public_voice_v1';
@@ -26,6 +27,13 @@ export async function authorizeLive(a,user,{env=process.env}={}){
  return true;
 }
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export function liveRequestBody(body){
+ // Already-open pages from the previous release lack a client request ID.
+ // Keep their first connection working while they reload into the new client.
+ const id=body?.session_id===undefined?randomUUID():body.session_id;
+ if(!uuid(id))fail('invalid_request');
+ return {...body,session_id:id};
+}
 export async function updateLiveSession(a,user,id,state){
  if(!uuid(id)||!['active','closed','failed'].includes(state))fail('invalid_request');
  const r=await a.rpc('live_voice_update_v1',{p_user:user,p_session:id,p_state:state});

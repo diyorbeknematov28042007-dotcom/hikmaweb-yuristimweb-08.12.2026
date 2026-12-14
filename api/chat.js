@@ -10,7 +10,7 @@ import {GatewayError} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
 import {visionConfigured} from '../server/image-analysis.js';
-import {authorizeLive,issueLiveToken,updateLiveSession,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
+import {authorizeLive,issueLiveToken,liveRequestBody,updateLiveSession,liveNoticeStatus,writeLiveNotice,LIVE_CONSENT} from '../server/live-voice.js';
 export const config={maxDuration:180};
 const send=(res,e)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(e)+'\n\n')};
 export default async function handler(req,res){
@@ -78,11 +78,12 @@ export default async function handler(req,res){
   if(action==='live_token'){
    await limit(a,user,'live_token',30);
    if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403);
+   const tokenBody=liveRequestBody(b);
    const controller=new AbortController();
-   const release=()=>updateLiveSession(a,user,b.session_id,'closed').catch(()=>{});
+   const release=()=>updateLiveSession(a,user,tokenBody.session_id,'closed').catch(()=>{});
    res.once('close',()=>{if(!res.writableEnded){controller.abort();release()}});
    if(res.destroyed)controller.abort();
-   try{return res.json(await issueLiveToken(a,user,b,{signal:controller.signal}))}
+   try{return res.json(await issueLiveToken(a,user,tokenBody,{signal:controller.signal}))}
    finally{if(controller.signal.aborted)await release()}
   }
   if(action==='live_session'){
