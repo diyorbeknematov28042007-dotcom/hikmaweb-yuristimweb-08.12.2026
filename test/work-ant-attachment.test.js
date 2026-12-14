@@ -16,18 +16,23 @@ test('attachment menu expands within the composer, not a modal, and cleans up li
  assert.match(css,/\.inline-attachment-options\[hidden\]\{display:none!important\}/);
  assert.doesNotMatch(css,/attachment-dialog::backdrop/);
 });
-test('image option defaults to unavailable and upload requires Work and server analysis capability',()=>{
+test('image options are gated by public-image capability or Work server analysis capability',()=>{
  const ui=file('chat-ui.js');
  assert.match(ui,/let uploadCapability=false,analysisCapability=false/);
  assert.match(ui,/analysis=enabled&&r.image_analysis===true/);
- assert.match(ui,/attachmentAction\('image',t\('image'\),work&&analysisCapability\?'':t\('soon'\),\(\)=>\{if\(work&&analysisCapability\)openUploadTest\(true\);else explain\(t\('imageSoon'\)\)\}\)/);
+ assert.ok(ui.includes("publicImages=mode==='chat'&&publicMode?.public_images===true"));
+ assert.ok(ui.includes("if(publicImages){stopAttachment();attach(true)}else if(work&&analysisCapability)openUploadTest(true)"));
+ assert.ok(ui.includes("work&&analysisCapability||publicImages?'':t('soon')"));
  assert.match(ui,/mode!=='work'\|\|!uploadCapability\|\|analyze&&!analysisCapability/);
  assert.match(ui,/attachment_ids:mediaIds,attachment_consent:true/);
  assert.match(ui,/mediaIds.length&&\(!analysisCapability\|\|mode!=='work'\)/);
 });
 test('attachment redesign retains current file extraction, document action and server gated queue',()=>{
  const ui=file('chat-ui.js');
- assert.match(ui,/async function attach\(\)\{if\(mode!=='work'\)/);
+ assert.ok(ui.includes("async function attach(image=false)"));
+ assert.ok(ui.includes("publicMode&&!(image?config?.public_images:config?.public_documents)"));
+ assert.ok(ui.includes("!publicMode&&(mode!=='work'||image)"));
+ assert.ok(ui.includes("publicDocs=mode==='chat'&&publicMode?.public_documents===true"));
  assert.match(ui,/await extractDocument\(f,limits.text-total\)/);
  assert.match(ui,/textarea.value=t\('documentPrompt'\)\+textarea.value/);
  assert.match(ui,/queueAccess&&\(queueAccess.canary\|\|queueAccess.enabled\)/);

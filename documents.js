@@ -25,3 +25,23 @@ export async function downloadWord(text){
  const doc=new d.Document({sections:[{properties:{page:{margin:{top:1440,right:1440,bottom:1440,left:1440}}},children}]});
  const blob=await d.Packer.toBlob(doc);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Yuristim-'+new Date().toISOString().slice(0,10)+'.docx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
+
+ // Re-encode selected public images locally; strip original EXIF and other metadata.
+ export async function preparePublicImage(file){
+  if(!file||file.size<1||file.size>5*1024*1024||!/^image\/(jpeg|png|webp)$/.test(file.type))throw Error('fileError');
+  const url=URL.createObjectURL(file);
+  try{
+   const img=new Image();
+   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('fileError'));img.src=url});
+   if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>16000000)throw Error('fileError');
+   const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   const ctx=canvas.getContext('2d');if(!ctx)throw Error('fileError');
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   for(const q of [.85,.7,.5]){
+    const data=canvas.toDataURL('image/jpeg',q).split(',')[1];
+    if(data&&data.length<=819200)return data;
+   }
+   throw Error('fileError');
+  }finally{URL.revokeObjectURL(url)}
+ }
