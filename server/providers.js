@@ -57,14 +57,30 @@ export async function verifyOpenAIImageTokens(config,messages,prompt,imageMessag
  if(n>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
  return n;
 }
-export async function* providerStream(config,messages,prompt,signal,fetcher=fetch,{imageMessage=null}={}){
+export function geminiContents(messages,publicImages=[]){
+ const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+ if(publicImages.length){
+  if(publicImages.length>3||!contents.length||contents.at(-1).role!=='user'||publicImages.some(p=>p.inlineData?.mimeType!=='image/jpeg'||typeof p.inlineData.data!=='string'))throw new GatewayError('attachment_invalid');
+  contents.at(-1).parts.push(...publicImages);
+ }
+ return contents;
+}
+export async function verifyGeminiPublicImageTokens(config,messages,prompt,publicImages,signal,fetcher=fetch){
+ const r=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':countTokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({generateContentRequest:{model:'models/'+config.model,systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages)}}),signal});
+ if(!r.ok)throw new GatewayError(r.status===429?'provider_rate':'attachment_provider_disabled',r.status===429?429:503);
+ const data=await r.json();
+ if(!Number.isSafeInteger(data.totalTokens)||data.totalTokens<1||data.totalTokens+256>Number(config.max_input_tokens))throw new GatewayError('context_too_long',413);
+ return data.totalTokens;
+}
+export async function* providerStream(config,messages,prompt,signal,fetcher=fetch,{imageMessage=null,publicImages=[]}={}){
+ if(publicImages.length&&(imageMessage!==null||config.provider!=='gemini'||config.mode!=='chat'||config.free_preview!==true||config.model!=='gemini-3.5-flash-lite'||process.env.PUBLIC_IMAGE_PREVIEW_ENABLED!=='true'))throw new GatewayError('attachment_provider_disabled',503);
  if(imageMessage!==null&&(config.provider!=='openai'||config.mode!=='work'||config.free_preview!==false))throw new GatewayError('attachment_provider_disabled',503);
  const model=config.model;
  if(typeof model!=='string'||!/^[-\w.:]{1,100}$/.test(model))throw new GatewayError('model_unconfigured',503);
  let response;
  if(config.provider==='gemini'){
   if(!process.env.GEMINI_API_KEY)throw new GatewayError('provider_unconfigured',503);
-  response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:config.max_output_tokens,candidateCount:1}}),signal});
+  response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':streamGenerateContent?alt=sse',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:geminiContents(messages,publicImages),generationConfig:{maxOutputTokens:config.max_output_tokens,candidateCount:1}}),signal});
  }else if(config.provider==='openai'){
   if(!process.env.OPENAI_API_KEY)throw new GatewayError('provider_unconfigured',503);
   response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model,instructions:prompt,input:openAIInput(messages,imageMessage),stream:true,store:false,max_output_tokens:config.max_output_tokens,truncation:'disabled'}),signal});
