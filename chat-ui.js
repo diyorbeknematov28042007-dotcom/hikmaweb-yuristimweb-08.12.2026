@@ -1,4 +1,4 @@
-import {extractDocument,isSupported,downloadWord,preparePublicImage} from './documents.js';
+import {extractDocument,isSupported,downloadWord,preparePublicImage,preparePublicPdf} from './documents.js';
 import {mountMenu,menuText} from './menu-ui.js';
 import {mountCampus} from './campus-ui.js';
 import {mountProfile,avatarInitials} from './profile-ui.js';
@@ -283,9 +283,9 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  function fresh(){if(busy)return;olderAvailable=olderLoading=false;openService('ai');loadingThread=false;epoch++;conversation=null;archivedThread=false;rows=[];files=[];textarea.value='';renderFiles();renderRows();report('');syncControls();if(dialog.open)dialog.close()}
  async function openThread(item){if(busy)return;const id=item.id;openService('ai');const version=++epoch;if(dialog.open)dialog.close();loadingThread=true;olderAvailable=olderLoading=false;conversation=null;rows=[];archivedThread=!!item.archived_at;mode='chat';files=[];textarea.value='';renderFiles();messages.replaceChildren(loadingSkeleton());syncControls();try{const d=await api('history',{conversation_id:id});if(disposed||version!==epoch)return;conversation=id;rows=d.messages;olderAvailable=rows.length===200;renderRows();report('')}catch(e){if(!disposed&&version===epoch){renderRows();report(e.message)}}finally{if(!disposed&&version===epoch){loadingThread=false;syncControls()}}}
  const publicFileWords={
- uz:{title:'Ochiq materiallar',copy:'Faqat ommaviy yoki shaxssizlantirilgan hujjat va rasmlarni yuboring. Matn va rasm Google Gemini bepul xizmatiga uzatiladi va xizmatni yaxshilashda ishlatilishi mumkin. Asl material chat tarixiga saqlanmaydi; AI javobi saqlanadi. Shaxsiy ma’lumotlarni aniqlash tekshiruvi mukammal emas.',accept:'Tasdiqlayman, yuborish',cancel:'Bekor qilish',details:'Batafsil',question:'Biriktirilgan materialni tushuntiring.',hint:'3 ta faylgacha · har biri 5 MB · jami matn 6 KB',scan:'Skanerlangan PDFni hozircha rasm sifatida alohida yuklang.'},
- ru:{title:'Открытые материалы',copy:'Отправляйте только общедоступные или обезличенные материалы. Текст и изображения передаются в бесплатный Google Gemini и могут использоваться для улучшения сервиса. Исходные материалы не сохраняются в истории, ответ AI сохраняется. Проверка личных данных не идеальна.',accept:'Подтвердить и отправить',cancel:'Отмена',details:'Подробнее',question:'Объясните приложенные материалы.',hint:'До 3 файлов · по 5 МБ · текст до 6 КБ',scan:'Сканированные PDF пока загружайте отдельными изображениями.'},
- en:{title:'Public materials',copy:'Send only public or de-identified materials. Text and images go to free Google Gemini and may be used to improve its service. Original attachments are not saved in history; AI answers are saved. Personal-data detection is imperfect.',accept:'Confirm and send',cancel:'Cancel',details:'Learn more',question:'Explain the attached materials.',hint:'Up to 3 files · 5 MB each · 6 KB of extracted text',scan:'For now, upload scanned PDF pages as separate images.'}
+ uz:{title:'Ochiq materiallar',copy:'Faqat ommaviy yoki shaxssizlantirilgan hujjat va rasmlarni yuboring. Matn va rasm Google Gemini bepul xizmatiga uzatiladi va xizmatni yaxshilashda ishlatilishi mumkin. Asl material chat tarixiga saqlanmaydi; AI javobi saqlanadi. Shaxsiy ma’lumotlarni aniqlash tekshiruvi mukammal emas.',accept:'Tasdiqlayman, yuborish',cancel:'Bekor qilish',details:'Batafsil',question:'Biriktirilgan materialni tushuntiring.',hint:'3 ta faylgacha · har biri 5 MB · jami matn 6 KB',scan:'PDF tasvirini tahlil qilish hozircha mavjud emas.',scanLimit:'Skanerlangan yoki katta PDF uchun bir so‘rovda ko‘pi bilan 3 sahifa. Hujjatni qismlarga bo‘ling.',page:'sahifa'},
+ ru:{title:'Открытые материалы',copy:'Отправляйте только общедоступные или обезличенные материалы. Текст и изображения передаются в бесплатный Google Gemini и могут использоваться для улучшения сервиса. Исходные материалы не сохраняются в истории, ответ AI сохраняется. Проверка личных данных не идеальна.',accept:'Подтвердить и отправить',cancel:'Отмена',details:'Подробнее',question:'Объясните приложенные материалы.',hint:'До 3 файлов · по 5 МБ · текст до 6 КБ',scan:'Анализ изображений PDF пока недоступен.',scanLimit:'До 3 страниц сканированного или большого PDF за запрос. Разделите документ.',page:'стр.'},
+ en:{title:'Public materials',copy:'Send only public or de-identified materials. Text and images go to free Google Gemini and may be used to improve its service. Original attachments are not saved in history; AI answers are saved. Personal-data detection is imperfect.',accept:'Confirm and send',cancel:'Cancel',details:'Learn more',question:'Explain the attached materials.',hint:'Up to 3 files · 5 MB each · 6 KB of extracted text',scan:'PDF image analysis is temporarily unavailable.',scanLimit:'Up to 3 pages of a scanned or large PDF per request. Split the document.',page:'page'}
  };
  async function confirmPublicFiles(){
   if(disposed||noticeDialog.open||dialog.open||noticeChecking)return false;
@@ -315,12 +315,19 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
     for(const f of selected){
      const name=f.name.replace(/[\r\n]/g,' ').slice(0,150);
      if(image){batch.push({name,text:'',size:f.size,publicImage:await preparePublicImage(f)});continue}
+     if(publicMode&&/\.pdf$/i.test(f.name)){
+      const parts=await preparePublicPdf(f,{textBytes:limits.text-total,slots:limits.count-files.length-batch.length,allowImages:config.public_images===true});
+      for(const part of parts){total+=new TextEncoder().encode(part.text||'').length;batch.push({name:part.page?name+' · '+w.page+' '+part.page:name,text:part.text||'',size:part.page?Math.ceil(f.size/parts.length):f.size,...(part.publicImage?{publicImage:part.publicImage}:{})})}
+      continue;
+     }
+     if(files.length+batch.length>=limits.count)throw Error('scanPageLimit');
      const text=await extractDocument(f,limits.text-total);
      total+=publicMode?new TextEncoder().encode(text).length:text.length;if(total>limits.text)throw Error('fileError');
      batch.push({name,text,size:f.size});
     }
+    if(files.length+batch.length>limits.count)throw Error('scanPageLimit');
     if(disposed||mode!==selectedMode)return;files.push(...batch);renderFiles();report('');
-   }catch(e){if(!disposed){if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
+   }catch(e){if(!disposed){if(publicMode&&e.message==='scanPageLimit')error.textContent=w.scanLimit;else if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
    finally{busy=false;if(!disposed)syncControls()}
   };input.click()
  }
