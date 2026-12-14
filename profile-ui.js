@@ -31,7 +31,19 @@ export function creditBreakdown(lots=[]){return ['weekly','subscription','purcha
 export function passwordValid(current,next,repeat){const valid=v=>typeof v==='string'&&v.length>=8&&new TextEncoder().encode(v).length<=72;return valid(current)&&valid(next)&&next===repeat&&next!==current}
 export function mountProfile(root,{lang,api,auth,onLanguage,onTheme,onLogout,onOpenJob,onClose,localTheme,onIdentity}){
  let language=lang,model=null,screen='profile',dead=false,rev=0,saving=false;
- const t=k=>(L[language]||L.uz)[k]||k,fmt=n=>Number(n||0).toLocaleString(language),date=v=>v?new Intl.DateTimeFormat(language,{timeZone:'Asia/Tashkent',dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):t('unlimited');
+ const t=k=>(L[language]||L.uz)[k]||k,fmt=n=>Number(n||0).toLocaleString(language);
+ function date(value){
+  if(!value)return t('unlimited');
+  const timestamp=new Date(value);
+  if(!Number.isFinite(+timestamp))return '–';
+  const timeZone='Asia/Tashkent';
+  if(language==='uz'){
+   const formatter=new Intl.DateTimeFormat('uz',{timeZone,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+   const {day,month,year,hour,minute}=Object.fromEntries(formatter.formatToParts(timestamp).map(({type,value})=>[type,value]));
+   return day+'.'+month+'.'+year+' '+hour+':'+minute;
+  }
+  return new Intl.DateTimeFormat(language,{timeZone,dateStyle:'medium',timeStyle:'short'}).format(timestamp);
+ }
  const el=(tag,cls,txt,parent=root)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;parent.append(x);return x};
  function icon(key,parent){const x=document.createElementNS('http://www.w3.org/2000/svg','svg');x.setAttribute('viewBox','0 0 24 24');x.setAttribute('fill','none');x.setAttribute('stroke','currentColor');x.setAttribute('stroke-width','1.65');x.setAttribute('stroke-linecap','round');x.setAttribute('stroke-linejoin','round');x.setAttribute('aria-hidden','true');const p=document.createElementNS(x.namespaceURI,'path');p.setAttribute('d',paths[key]||paths.next);x.append(p);parent.append(x)}
  function btn(text,fn,parent=root,cls='profile-button'){const b=el('button',cls,text,parent);b.type='button';b.onclick=fn;return b}

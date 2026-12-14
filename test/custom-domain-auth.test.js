@@ -16,11 +16,11 @@ test('OAuth flows and exchange cookies are bound to their original origin',()=>{
  assert.ok(s.includes("scope:TELEGRAM_LOGIN_SCOPE"));
  assert.ok(s.includes("HttpOnly; Secure; SameSite=Lax"));
 });
-test('auth input viewport uses scroll, does not shrink controls, and removes reserved footer while editing',()=>{
+test('auth input viewport uses scroll, does not shrink controls, and releases reserved bottom space while editing',()=>{
  const css=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
  const js=readFileSync(new URL('../app.js',import.meta.url),'utf8');
  assert.ok(css.includes('#shell:not(.chat-active) .screen form>*{flex-shrink:0}'));
- assert.ok(css.includes('#shell:not(.chat-active).auth-editing>footer{display:none}'));
+ assert.match(css, /#shell:not\(\.chat-active\)\.auth-editing\{padding-bottom:calc\(max\(var\(--safe-bottom\),var\(--tg-bottom,0px\)\) \+ 8px\)\}/);
  assert.ok(js.includes("shell.classList.toggle('auth-editing'"));
  assert.ok(js.includes("screen.scrollTop+=box.bottom-view.bottom+14"));
 });

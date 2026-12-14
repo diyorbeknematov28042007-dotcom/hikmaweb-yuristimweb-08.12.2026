@@ -29,12 +29,14 @@ const stream=Buffer.from('BT /F1 9 Tf 40 800 Td 12 TL '+Array.from({length:55},(
 const textPdf=pdf(['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 840] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`),stream,Buffer.from('\nendstream')])]);
 const docx=await Packer.toBuffer(new Document({sections:[{children:Array.from({length:100},()=>new Paragraph(line))}]}));
 const status={balance:2000,attachmentLimits:{count:3,bytes:5242880,text:90000},modes:[{mode:'chat',enabled:true,free_preview:true,public_documents:true,public_images:true},{mode:'work',enabled:false}]};
+const profile={display_name:'Synthetic test',username:'synthetic_test',balance:2000,lots:[{kind:'weekly',granted:2000,remaining:2000,expires_at:'2026-12-20T19:00:00Z'}]};
 let request=null;
 let heldGeneration=null,cancelledRequest=null;
 await page.route('**/api/chat',async route=>{
  const b=route.request().postDataJSON();let data={};
- if(b.action==='bootstrap')data={profile:{display_name:'Synthetic test',username:'synthetic_test'},status,conversations:[]};
+ if(b.action==='bootstrap')data={profile,status,conversations:[]};
  else if(b.action==='status')data=status;
+ else if(b.action==='profile_summary')data=profile;
  else if(b.action==='notice_status'||b.action==='notice_ack')data={version:'free_ai_notice_v2',acknowledged:true};
  else if(b.action==='live_capability')data={enabled:false};
  else if(b.action==='list')data={conversations:[]};
@@ -67,6 +69,18 @@ try{
  assert.equal(validated.count,3);
  await page.evaluate(async()=>{const {mountChat}=await import('/chat-ui.js');window.disposeChat=mountChat({root:document.querySelector('#screen'),token:async()=>'synthetic',accountId:'11111111-1111-4111-8111-111111111111',onLogout:()=>{},lang:'uz',platform:'web'})});
  await page.locator('.chat-status').waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Ish Tez orada',exact:true}).click();
+ await page.getByRole('heading',{name:'Ish rejimi hali tayyorlanmoqda'}).waitFor();
+ await page.getByRole('button',{name:'Muloqotga qaytish'}).click();
+ await page.getByRole('button',{name:'Menyu',exact:true}).click();
+ const drawer=page.getByRole('dialog',{name:'Yuristim',exact:true});
+ await drawer.getByRole('button',{name:'Interaktiv xizmatlar Tez orada'}).click();
+ await page.getByRole('heading',{name:'Interaktiv xizmatlar',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Yuristim AI’ga qaytish'}).click();
+ await page.getByRole('button',{name:'Profil',exact:true}).click();
+ await page.getByRole('button',{name:/^Kredit balansi/}).click();
+ await page.getByText(/21.12.2026.*00:00/).waitFor();
+ await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Qo‘shimcha imkoniyatlar',exact:true}).click();
  const chooserPromise=page.waitForEvent('filechooser',{timeout:10000});chooserPromise.catch(()=>{});await page.getByRole('button',{name:'Fayl biriktirish',exact:true}).click({timeout:5000});const chooser=await chooserPromise;
  assert.equal(await chooser.element().evaluate(el=>el.isConnected),true);
