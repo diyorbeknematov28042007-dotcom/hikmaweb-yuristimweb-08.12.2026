@@ -125,11 +125,6 @@ export default async function handler(req,res){
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
    if(containsPreviewPrivateData(b.text))return res.json({state:'private'});
    await requirePreviewNotice(a,user,b.general_question);
-   if(process.env.CHAT_CREDIT_BILLING_ENABLED==='true'){
-    const cfg=await a.from('ai_modes').select('free_preview').eq('mode','chat').single();
-    if(cfg.error)throw new GatewayError('database_error',503);
-    if(!cfg.data.free_preview)return res.json({state:'credit_confirmation'});
-   }
    const canary=b.canary===true;
    if(canary&&!isOpsAdmin(b.telegram_id))throw new GatewayError('unauthorized',403);
    const q=await a.rpc('stage59_enqueue',{p_user:user,p_telegram:b.telegram_id,p_update:b.update_id,p_question:b.text,p_lang:b.lang,p_canary:canary});
@@ -163,9 +158,8 @@ export default async function handler(req,res){
    const cfg=await a.from('ai_modes').select('enabled,free_preview,provider').eq('mode',b.mode).single();
    if(cfg.error)throw new GatewayError('database_error',503);
    if(!cfg.data.enabled)return res.json({state:'mode_unavailable'});
-   if(b.mode==='chat'&&!cfg.data.free_preview)throw new GatewayError('credit_confirmation_required',409);
-   if(cfg.data.free_preview)await requirePreviewNotice(a,user,b.general_question);
-   if(cfg.data.free_preview&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
+   if(b.mode==='chat')await requirePreviewNotice(a,user,b.general_question);
+   if(b.mode==='chat'&&containsPreviewPrivateData(b.text))throw new GatewayError('free_preview_private',400);
    const sid=sessionId(String(req.headers.authorization||'').slice(7));if(!sid)throw new GatewayError('session_expired',401);
    const q=await a.rpc('stage512_enqueue',{p_user:user,p_session:sid,p_id:b.request_id,p_thread:b.conversation_id??null,p_mode:b.mode,p_platform:b.platform,p_lang:b.lang,p_question:b.text,p_general:b.general_question===true,p_canary:canary});
    if(q.error)throw new GatewayError('database_error',503);

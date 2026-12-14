@@ -53,7 +53,7 @@ returns bigint language sql security invoker set search_path='' as $$
  from public.live_voice_credit_price where singleton and enabled
 $$;
 
-create function public.live_voice_credit_begin(p_user uuid,p_session uuid,p_hash text,p_cap bigint)
+create function public.live_voice_credit_begin(p_user uuid,p_session uuid,p_hash text)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare
  q public.live_voice_credit_sessions%rowtype;
@@ -72,7 +72,7 @@ begin
  select * into q from public.live_voice_credit_sessions where id=p_session;
  if found then
   if q.user_id<>p_user or q.ticket_hash<>p_hash then return jsonb_build_object('state','invalid'); end if;
-  if q.state='reserved' and q.connect_before>n and q.reserved=p_cap then
+  if q.state='reserved' and q.connect_before>n then
    return jsonb_build_object('state','reserved','expires_at',q.expires_at,'reserved',q.reserved);
   end if;
   return jsonb_build_object('state','expired');
@@ -80,7 +80,6 @@ begin
  select * into price from public.live_voice_credit_price where singleton and enabled for share;
  if not found then return jsonb_build_object('state','unavailable'); end if;
  cap := ceil(price.max_session_usd * price.usd_uzs * 4);
- if p_cap is distinct from cap then return jsonb_build_object('state','quote'); end if;
  select * into s from public.live_voice_sessions where id=p_session and user_id=p_user for update;
  if not found or s.state<>'pending' or s.lease_until<=n then return jsonb_build_object('state','expired'); end if;
  perform public.stage2_weekly(p_user);
@@ -230,10 +229,10 @@ begin
  return closed;
 end $$;
 
-revoke all on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text,bigint),
+revoke all on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text),
  public.live_voice_credit_claim(uuid,text),public.live_voice_credit_turn(uuid,integer,integer[]),
  public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep() from public,anon,authenticated;
-grant execute on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text,bigint),
+grant execute on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text),
  public.live_voice_credit_claim(uuid,text),public.live_voice_credit_turn(uuid,integer,integer[]),
  public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep() to service_role;
 

@@ -137,11 +137,6 @@ export default {async scheduled(event,env,ctx){
  const queued=await backend(env,'/api/chat',{action:'bot_enqueue',telegram_id:from.id,update_id:update.update_id,lang,text:question,general_question:true,canary});
  if(!queued.ok){if(queued.status===403){await reply(u.notAllowed);return new Response('OK')}if(queued.status<500){await reply(queued.status===429?u.retry:t.error);return new Response('OK')}return new Response('Queue unavailable',{status:503})}
  if(queued.data.state==='duplicate')return new Response('OK');
- if(queued.data.state==='credit_confirmation'){
-  const notice={uz:'Kredit miqdorini tasdiqlash uchun Yuristim’ni oching.',ru:'Откройте Yuristim, чтобы подтвердить расход кредитов.',en:'Open Yuristim to confirm the credit amount.'};
-  await reply(notice[lang],{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]});
-  return new Response('OK');
- }
  if(canary&&queued.data.state==='disabled'){await reply(u.canaryOff);return new Response('OK')}
  if(queued.data.state!=='disabled'){
   accepted=queued.data.state==='queued';

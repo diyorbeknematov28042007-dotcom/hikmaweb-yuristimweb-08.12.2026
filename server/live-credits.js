@@ -19,7 +19,6 @@ export async function liveCreditQuote(db){
 export async function issueLiveCreditGrant(db,user,body,{env=process.env,authorize=authorizeLive}={}){
  await authorize(db,user,{env});
  if(!liveSessionId(body.session_id)||!['uz','ru','en'].includes(body.lang)||body.consent!==LIVE_CONSENT)fail('live_consent_required',403);
- if(!Number.isSafeInteger(body.credit_cap)||body.credit_cap<1||body.credit_cap>100000000)fail('credit_confirmation_required',409);
  const url=liveRelayConfig(env);
  if(!url)fail('live_unavailable');
  const id=body.session_id.toLowerCase();
@@ -29,10 +28,10 @@ export async function issueLiveCreditGrant(db,user,body,{env=process.env,authori
   const errors={full:['live_capacity',429],limited:['live_attempt_limit',429],expired:['live_expired',409],ready:['live_in_progress',409]};
   fail(...(errors[admission?.state]||['live_unavailable',503]));
  }
- const result=await rpc(db,'live_voice_credit_begin',{p_user:user,p_session:id,p_hash:digest(ticket),p_cap:body.credit_cap});
+ const result=await rpc(db,'live_voice_credit_begin',{p_user:user,p_session:id,p_hash:digest(ticket)});
  if(result?.state!=='reserved'){
   if(admission.state==='admitted')await updateLiveSession(db,user,id,'closed').catch(()=>{});
-  const errors={quote:['credit_confirmation_required',409],insufficient:['insufficient_credits',402],expired:[admission.state==='busy'?'live_in_progress':'live_expired',409]};
+  const errors={insufficient:['insufficient_credits',402],expired:[admission.state==='busy'?'live_in_progress':'live_expired',409]};
   fail(...(errors[result?.state]||['live_unavailable',503]));
  }
  return {transport:'relay',session_id:id,relay_url:new URL(id,url).href,ticket,model:LIVE_MODEL,seconds:LIVE_SECONDS,expires_at:result.expires_at,reserved:Number(result.reserved)};

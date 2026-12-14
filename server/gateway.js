@@ -81,7 +81,7 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(!config.enabled||!config.model||!(config.provider==='gemini'?geminiKey(config):process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
  const publicChat=mode==='chat';
  const metered=publicChat&&config.free_preview!==true;
- if(metered&&(platform==='bot'||durable||body.credit_cap!==chatCreditCap(config)))throw new GatewayError('credit_confirmation_required',409);
+ const creditCap=metered?chatCreditCap(config):0;
  const capacity=check(await a.from('ai_capacity').select('enabled').eq('provider',config.provider).single());
  if(!capacity.enabled)throw new GatewayError('capacity_unconfigured',503);
  if(mediaIds.length){if(!visionConfigured(config))throw new GatewayError('attachment_provider_disabled',503);await authorizeAttachmentPilot(a,user);}
@@ -119,6 +119,7 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  else if(publicInput!==null){
   const input=publicInput+256,output=Number(config.max_output_tokens);
   reserve=metered?Math.max(1,calculateCost(config,input,output).credits):0;
+  if(reserve>creditCap)throw new GatewayError('pricing_unconfigured',503);
   tokens=input+output;
  }else{reserve=reservation(config,messages,prompt);tokens=admissionTokens(config,messages,prompt)}
  let imageMessage=null;

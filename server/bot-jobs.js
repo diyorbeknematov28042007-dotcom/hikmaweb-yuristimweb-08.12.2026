@@ -2,13 +2,13 @@ import {botThread,runGeneration} from './gateway.js';
 import {GatewayError} from './providers.js';
 
 const messages={
- uz:{failed:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',busy:'Oldingi so‘rov hali yakunlanmagan.',private:'Faqat umumiy, maxfiy bo‘lmagan huquqiy savol yuboring.',limit:'AI so‘rovlari chegarasiga yetildi. Keyinroq urinib ko‘ring.',truncated:'Javobning qolgan qismini Yuristim suhbatlar tarixida ko‘ring.'},
- ru:{failed:'Не удалось выполнить запрос. Повторите попытку.',busy:'Предыдущий запрос ещё выполняется.',private:'Отправляйте только общие вопросы без конфиденциальных данных.',limit:'Достигнут лимит AI. Попробуйте позже.',truncated:'Продолжение ответа доступно в истории Yuristim.'},
- en:{failed:'Could not complete the request. Try again.',busy:'Your previous request is still running.',private:'Send only general, non-confidential legal questions.',limit:'AI limit reached. Try again later.',truncated:'Read the rest in your Yuristim conversation history.'}
+ uz:{credits:'Kredit balansingiz yetarli emas.',failed:'So‘rov bajarilmadi. Qayta urinib ko‘ring.',busy:'Oldingi so‘rov hali yakunlanmagan.',private:'Faqat umumiy, maxfiy bo‘lmagan huquqiy savol yuboring.',limit:'AI so‘rovlari chegarasiga yetildi. Keyinroq urinib ko‘ring.',truncated:'Javobning qolgan qismini Yuristim suhbatlar tarixida ko‘ring.'},
+ ru:{credits:'Недостаточно кредитов.',failed:'Не удалось выполнить запрос. Повторите попытку.',busy:'Предыдущий запрос ещё выполняется.',private:'Отправляйте только общие вопросы без конфиденциальных данных.',limit:'Достигнут лимит AI. Попробуйте позже.',truncated:'Продолжение ответа доступно в истории Yuristim.'},
+ en:{credits:'Insufficient credits.',failed:'Could not complete the request. Try again.',busy:'Your previous request is still running.',private:'Send only general, non-confidential legal questions.',limit:'AI limit reached. Try again later.',truncated:'Read the rest in your Yuristim conversation history.'}
 };
 const cancelledText={uz:'Vazifa bekor qilindi.',ru:'Задание отменено.',en:'Job cancelled.'};
 const safeCode=e=>typeof e?.code==='string'&&/^[a-z_]{1,64}$/.test(e.code)?e.code:'failed';
-function failureText(t,code){if(['free_preview_notice','free_preview_private'].includes(code))return t.private;if(code==='request_in_progress')return t.busy;if(['gateway_daily_limit','budget_limit','gateway_busy','rate_limited'].includes(code))return t.limit;return t.failed}
+function failureText(t,code){if(code==='insufficient_credits')return t.credits;if(['free_preview_notice','free_preview_private'].includes(code))return t.private;if(code==='request_in_progress')return t.busy;if(['gateway_daily_limit','budget_limit','gateway_busy','rate_limited'].includes(code))return t.limit;return t.failed}
 export function chunks(text,max=3500,cap=6,tail=''){
  const parts=[];let rest=String(text||'');while(rest&&parts.length<cap){let n=Math.min(max,rest.length);if(/[\uD800-\uDBFF]/.test(rest[n-1]))n--;if(n<=0)break;parts.push(rest.slice(0,n));rest=rest.slice(n)}
  if(rest&&tail)parts.push(tail);return parts;

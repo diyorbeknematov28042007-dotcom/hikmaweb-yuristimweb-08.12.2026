@@ -33,10 +33,9 @@ test('metered Muloqot reserves provider-counted input and settles from the final
   return {data:values[name]??true};
  }};
  const cap=chatCreditCap(pricing);
- const body={request_id:id,mode:'chat',lang:'uz',text:'General question',general_question:true,credit_cap:cap};
+ const body={request_id:id,mode:'chat',lang:'uz',text:'General question',general_question:true};
  assert.equal(formatStatus({balance:2000,pro:false,modes:[pricing]}).modes[0].credit_cap,cap);
- await assert.rejects(()=>runGeneration(db,owner,{...body,credit_cap:cap-1},'web',()=>{}),{code:'credit_confirmation_required'});
- await assert.rejects(()=>runGeneration(db,owner,body,'bot',()=>{}),{code:'credit_confirmation_required'});
+ await assert.rejects(()=>runGeneration(db,owner,{...body,general_question:false},'web',()=>{}),{code:'free_preview_notice'});
  assert.equal(globalThis.fetch.mock.calls.length,0);
  const result=await runGeneration(db,owner,body,'mini',event=>events.push(event));
  assert.equal(calls.find(x=>x.name==='stage2_begin').args.p_reserve,calculateCost(pricing,656,1024).credits);
@@ -47,7 +46,7 @@ test('metered Muloqot reserves provider-counted input and settles from the final
  assert.equal(geminiKey(pricing,{GEMINI_API_KEY:'free'}),'');
 });
 
-test('Live acknowledges the approved cap and issues one relay ticket instead of a provider key',async()=>{
+test('Live reserves the server-defined cap and issues a relay ticket without a client quote',async()=>{
  const requests=[];
  const env={LIVE_VOICE_METERED_ENABLED:'true',LIVE_VOICE_RELAY_SECRET:'secret-for-test-only-'.repeat(2),LIVE_VOICE_RELAY_URL:'wss://relay.example/live/'};
  const db={rpc:async(name,body)=>{
@@ -55,14 +54,13 @@ test('Live acknowledges the approved cap and issues one relay ticket instead of 
   return {data:name==='live_voice_admit_v1'?{state:'admitted'}:{state:'reserved',reserved:100,expires_at:new Date(Date.now()+120000).toISOString()}};
  }};
  const body={session_id:id,lang:'uz',consent:'public_voice_v1'};
- await assert.rejects(()=>issueLiveCreditGrant(db,owner,body,{env,authorize:async()=>true}),{code:'credit_confirmation_required'});
- assert.equal(requests.length,0);
- const grant=await issueLiveCreditGrant(db,owner,{...body,credit_cap:100},{env,authorize:async()=>true});
+ const grant=await issueLiveCreditGrant(db,owner,body,{env,authorize:async()=>true});
  assert.equal(grant.reserved,100);
  assert.match(grant.ticket,/^[\w-]{43}$/);
  assert.equal(grant.token,undefined);
  assert.equal(liveSocketUrl(grant),'wss://relay.example/live/'+id);
  assert.match(requests[1].body.p_hash,/^[a-f0-9]{64}$/);
+ assert.equal(requests[1].body.p_cap,undefined);
  assert.equal(liveRelayAuthorized({headers:{}},env),false);
  assert.equal(liveRelayAuthorized({headers:{'x-live-relay-secret':env.LIVE_VOICE_RELAY_SECRET}},env),true);
 });

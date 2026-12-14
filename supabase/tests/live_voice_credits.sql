@@ -18,9 +18,8 @@ begin
  if public.live_voice_credit_quote()<>100 then raise exception 'Unexpected credit cap'; end if;
 
  perform public.live_voice_admit_v1(u,a,'uz');
- if public.live_voice_credit_begin(u,a,ticket,99)->>'state'<>'quote' then raise exception 'Accepted stale quote'; end if;
- if public.live_voice_credit_begin(u,a,ticket,100)->>'state'<>'reserved' then raise exception 'Reserve failed'; end if;
- if public.live_voice_credit_begin(u,a,ticket,100)->>'state'<>'reserved' or public.stage2_balance(u)<>1900 then
+ if public.live_voice_credit_begin(u,a,ticket)->>'state'<>'reserved' then raise exception 'Reserve failed'; end if;
+ if public.live_voice_credit_begin(u,a,ticket)->>'state'<>'reserved' or public.stage2_balance(u)<>1900 then
   raise exception 'Duplicate or missing reserve';
  end if;
  if public.live_voice_credit_close(a,other_user) is not null then raise exception 'Wrong owner could close'; end if;
@@ -44,13 +43,13 @@ begin
  end if;
 
  perform public.live_voice_admit_v1(u,b,'uz');
- perform public.live_voice_credit_begin(u,b,ticket,100);
+ perform public.live_voice_credit_begin(u,b,ticket);
  update public.live_voice_credit_sessions set connect_before=now()-interval '1 second' where id=b;
  if public.live_voice_credit_sweep()<>1 then raise exception 'Expiring reservation was not closed';end if;
  if public.stage2_balance(u)<>1916 then raise exception 'Unused reservation was not refunded';end if;
 
  perform public.live_voice_admit_v1(u,c,'uz');
- perform public.live_voice_credit_begin(u,c,ticket,100);
+ perform public.live_voice_credit_begin(u,c,ticket);
  perform public.live_voice_credit_claim(c,ticket);
  if (public.live_voice_credit_turn(c,1,array[10000,0,0,0,0,0])->>'limit_reached')::boolean is not true then
   raise exception 'Expected relay cutoff';
@@ -61,7 +60,7 @@ begin
 
  update public.credit_lots set remaining=0 where user_id=u;
  perform public.live_voice_admit_v1(u,d,'uz');
- if public.live_voice_credit_begin(u,d,ticket,100)->>'state'<>'insufficient' then raise exception 'Admitted an empty wallet';end if;
+ if public.live_voice_credit_begin(u,d,ticket)->>'state'<>'insufficient' then raise exception 'Admitted an empty wallet';end if;
  if exists(select 1 from public.live_voice_credit_sessions where id=d) then raise exception 'Logged an unfunded reservation';end if;
 
  if has_function_privilege('authenticated','public.live_voice_credit_turn(uuid,integer,integer[])','EXECUTE')
