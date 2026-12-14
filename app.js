@@ -63,7 +63,7 @@ async function api(act,body={}){
  return request('/api/auth',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action:act,...body})},fallback)
 }
 async function refreshSession(){if(!session)throw fail('expired');if(!refreshFlight){const before=session;refreshFlight=api('refresh',{refresh_token:before.refresh_token}).then(d=>{if(session===before)save(d.session)}).catch(e=>{if(e.key==='expired'&&session===before)save(null);throw e}).finally(()=>{refreshFlight=null})}return refreshFlight}
-function home(){render('home','<div class="brand"><img class="logo" src="/logo.svg" alt="Yuristim"><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+button('login','login')+button('register','register','secondary')+'</div>',{login:()=>credentials(false),register:()=>credentials(true)})}
+function home(){render('home','<div class="brand"><img class="logo" src="/logo.svg" alt=""><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+button('login','login')+button('register','register','secondary')+'</div>',{login:()=>credentials(false),register:()=>credentials(true)})}
 function credentials(reg){
  current={kind:reg?'register':'login'};
  const html=heading(reg?'create':'welcome',reg?'createSub':'loginSub',reg?1:0)+'<form novalidate>'+field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')+(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>'+(!reg?'<div class="separator">'+escape(t('or'))+'</div>'+button('telegram','tgLogin','telegram','telegram'):'');
@@ -103,8 +103,7 @@ function winterArt(wait){
  return '<svg class="winter-art" viewBox="0 0 176 166" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'+snow+(wait?snowman:person)+'</svg>';
 }
 function loading(wait,retry){
- const copy={uz:wait?'Bugun qorbola yasadingizmi?':'Qalinroq kiyinishni unutmang!',ru:wait?'Сегодня лепили снеговика?':'Не забывайте одеваться теплее!',en:wait?'Built a snowman today?':'Remember to dress warmly!'}[lang];
- render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="winter-loading-art">'+winterArt(wait)+'<p class="winter-caption">'+escape(copy)+'</p></div><div class="winter-dots" role="status" aria-label="'+escape(t('loading'))+'"><i></i><i></i><i></i></div>',{},null,retry);
+ render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="winter-loading-art">'+winterArt(wait)+'</div><div class="winter-dots" role="status" aria-label="'+escape(t('loading'))+'"><i></i><i></i><i></i></div>',{},null,retry);
 }
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
@@ -178,7 +177,7 @@ function mountSeasonalSnow(){
  const shell=document.getElementById('shell');
  if(!shell||document.getElementById('snow-layer'))return;
  const style=document.createElement('style');
- style.textContent='#shell{isolation:isolate}#snow-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;user-select:none}#snow-layer *{pointer-events:none!important}.seasonal-flake{position:absolute;top:0;left:0;width:0.9cm;height:0.9cm;object-fit:contain;opacity:0;will-change:transform,opacity;user-select:none;-webkit-user-drag:none}@media(prefers-reduced-motion:reduce){#snow-layer{display:none!important}}';
+ style.textContent='#shell{isolation:isolate}#snow-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;user-select:none;-webkit-mask-image:linear-gradient(90deg,#000 0%,transparent 24%,transparent 76%,#000 100%);mask-image:linear-gradient(90deg,#000 0%,transparent 24%,transparent 76%,#000 100%)}.seasonal-flake{position:absolute;top:0;left:0;width:0.9cm;height:0.9cm;object-fit:contain;opacity:0;will-change:transform,opacity;user-select:none;-webkit-user-drag:none}@media(prefers-reduced-motion:reduce){#snow-layer{display:none!important}}';
  document.head.appendChild(style);
  const layer=document.createElement('div');layer.id='snow-layer';layer.setAttribute('aria-hidden','true');shell.prepend(layer);
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -192,13 +191,13 @@ function mountSeasonalSnow(){
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
   const key=Math.round(w/25)+':'+Math.round(h/25);
   if(key===sizeKey)return;stop();sizeKey=key;
-  const count=Math.min(78,Math.max(48,Math.round(w*h/5300)));
+  const count=Math.min(36,Math.max(14,Math.round(w*h/13000)));
   for(let i=0;i<count;i++){
    const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
    const side=i%4===0;
    const x0=side?-38:range(-w*.42,w*.96),y0=side?range(0,h*.7):-38;
    const x1=x0+range(w*.28,w*.65),y1=h+38;
-   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.42,.76);
+   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.22,.44);
    const frames=Array.from({length:9},(_,j)=>{
     const p=j/8,x=x0+(x1-x0)*p+Math.sin(p*Math.PI*4+i)*sway,y=y0+(y1-y0)*p;
     return {offset:p,transform:'translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) rotate('+(angle+spin*p).toFixed(1)+'deg)',opacity:j===0||j===8?0:alpha};
