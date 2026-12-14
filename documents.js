@@ -45,3 +45,53 @@ export async function downloadWord(text){
    throw Error('fileError');
   }finally{URL.revokeObjectURL(url)}
  }
+
+// A bounded visual fallback for public PDFs, including mixed text/scanned pages.
+// Do not silently omit unreadable pages or send any original PDF bytes.
+export async function preparePublicPdf(file,{textBytes=6000,slots=3,allowImages=false,openPdf,makeCanvas=()=>document.createElement('canvas')}={}){
+ if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>5*1024*1024||!/\.pdf$/i.test(file.name)||!Number.isSafeInteger(slots)||slots<1||slots>3||!Number.isSafeInteger(textBytes)||textBytes<0||textBytes>6000)throw Error('fileError');
+ const task=await (openPdf|| (async f=>{
+  const pdfjs=await import('/vendor/pdf/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdf/pdf.worker.mjs';
+  return pdfjs.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true,maxImageSize:16000000,enableXfa:false});
+ }))(file);
+ try{
+  const pdf=await task.promise;
+  if(!Number.isSafeInteger(pdf.numPages)||pdf.numPages<1||pdf.numPages>150)throw Error('fileError');
+  let text='',visual=false;
+  for(let n=1;n<=pdf.numPages;n++){
+   const page=await pdf.getPage(n);
+   try{
+    const content=await page.getTextContent(),pageText=content.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('');
+    // A text layer can consist solely of a page number or header. Small pages with
+    // little text use the visual route, rather than pretending the scan was read.
+    if(pageText.trim().length<40){visual=true;break}
+    text+='[PAGE '+n+']\n'+pageText+'\n';
+    if(new TextEncoder().encode(text).length>textBytes){visual=true;break}
+   }finally{page.cleanup()}
+  }
+  if(!visual&&text.trim())return [{text}];
+  if(!allowImages)throw Error('scanUnsupported');
+  if(pdf.numPages>slots)throw Error('scanPageLimit');
+  const result=[];
+  for(let n=1;n<=pdf.numPages;n++){
+   const page=await pdf.getPage(n),canvas=makeCanvas();
+   try{
+    const base=page.getViewport({scale:1}),long=Math.max(base.width,base.height);
+    if(!Number.isFinite(long)||long<=0||base.width<=0||base.height<=0)throw Error('fileError');
+    const viewport=page.getViewport({scale:1280/long});
+    canvas.width=Math.max(1,Math.floor(viewport.width));canvas.height=Math.max(1,Math.floor(viewport.height));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('fileError');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    await page.render({canvasContext:ctx,canvas,viewport,background:'#ffffff',annotationMode:0}).promise;
+    let data='';
+    for(const q of [.9,.75,.55]){
+     const encoded=canvas.toDataURL('image/jpeg',q);
+     if(encoded.startsWith('data:image/jpeg;base64,')&&encoded.length-23<=819200){data=encoded.slice(23);break}
+    }
+    if(!data)throw Error('fileError');
+    result.push({publicImage:data,page:n});
+   }finally{canvas.width=canvas.height=0;page.cleanup()}
+  }
+  return result;
+ }finally{await task.destroy()}
+}
