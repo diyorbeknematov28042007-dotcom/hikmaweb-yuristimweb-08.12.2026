@@ -34,3 +34,9 @@ test('gateway keeps original public attachment content out of history and source
  assert.ok(s.includes('(mediaIds.length||publicFiles.count)?{retry:false,delay:0}'));
  assert.ok(s.includes("text.includes('[YURISTIM_PUBLIC_ATTACHMENT:')"));
 });
+test('Gemini attachment token preflight distinguishes a network failure, cancellation and provider quota',async()=>{
+ const args=[config,[{role:'user',content:'Public test'}],'test',[]];
+ await assert.rejects(verifyGeminiPublicImageTokens(...args,undefined,async()=>{throw new TypeError('network')}),{code:'attachment_token_check_failed'});
+ await assert.rejects(verifyGeminiPublicImageTokens(...args,AbortSignal.abort(),async()=>{throw new DOMException('cancelled','AbortError')}),{code:'cancelled'});
+ await assert.rejects(verifyGeminiPublicImageTokens(...args,undefined,async()=>new Response('{}',{status:429})),{code:'provider_rate'});
+});

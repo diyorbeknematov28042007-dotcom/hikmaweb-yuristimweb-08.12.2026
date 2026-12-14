@@ -64,10 +64,13 @@ try{
  await page.getByRole('button',{name:'Qo‘shimcha imkoniyatlar',exact:true}).click();
  const chooserPromise=page.waitForEvent('filechooser',{timeout:10000});chooserPromise.catch(()=>{});await page.getByRole('button',{name:'Fayl biriktirish',exact:true}).click({timeout:5000});const chooser=await chooserPromise;
  assert.equal(await chooser.element().evaluate(el=>el.isConnected),true);
- await chooser.setFiles({name:'sample.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:docx});
- await page.locator('.chat-chip').waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
+ await chooser.setFiles([
+  {name:'sample.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:docx},
+  {name:'public-photo.jpg',mimeType:'application/octet-stream',buffer:jpeg}
+ ]);
+ await page.locator('.chat-chip').nth(1).waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
- await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachment_consent,true);
+ await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
  const phoneImages=await page.evaluate(async()=>{
   const c=document.createElement('canvas');c.width=4032;c.height=3024;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#00865f');g.addColorStop(1,'#ffffff');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
   return ['image/jpeg','image/png','image/webp'].map(type=>({type,data:c.toDataURL(type,.85).split(',')[1]}));
