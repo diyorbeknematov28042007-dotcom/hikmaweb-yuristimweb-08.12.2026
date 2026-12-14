@@ -32,7 +32,7 @@ export async function updateLiveSession(a,user,id,state){
  if(r.error)fail('live_unavailable',503);
  return r.data===true;
 }
-export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now,fetcher=fetch,authorize=authorizeLive}={}){
+export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now,fetcher=fetch,authorize=authorizeLive,signal}={}){
  await authorize(a,user,{env});
  if(body?.consent!==LIVE_CONSENT||!['uz','ru','en'].includes(body.lang))fail('live_consent_required');
  if(!uuid(body.session_id))fail('invalid_request');
@@ -45,8 +45,10 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  }
  const now=clock(),payload=liveTokenRequest(body.lang,now);
  try{
+ if(signal?.aborted)fail('cancelled',499);
  let r;
- try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)})}catch{fail('live_unavailable',502)}
+ try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)})}catch{fail(signal?.aborted?'cancelled':'live_unavailable',signal?.aborted?499:502)}
+ if(signal?.aborted)fail('cancelled',499);
  if(!r.ok)fail(r.status===429?'live_provider_limit':'live_unavailable',r.status===429?429:502);
  const data=await r.json().catch(()=>null);
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
@@ -54,6 +56,7 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  const grant={token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,connect_before:payload.newSessionExpireTime,seconds:LIVE_SECONDS,session_id:body.session_id};
  const saved=await a.rpc('live_voice_ready_v1',{p_user:user,p_session:body.session_id,p_grant:grant});
  if(saved.error||saved.data!==true)fail('live_unavailable',503);
+ if(signal?.aborted)fail('cancelled',499);
  return grant;
  }catch(e){await updateLiveSession(a,user,body.session_id,'failed').catch(()=>{});throw e}
 }

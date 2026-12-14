@@ -57,3 +57,9 @@ test('browser retries only ambiguous transport/pending using the same Live reque
  assert.equal(grant.session_id,id);assert.deepEqual(seen,[id,id]);
  n=0;await assert.rejects(requestLiveGrant(async()=>{n++;throw Error('live_provider_limit')},body),{message:'live_provider_limit'});assert.equal(n,1);
 });
+test('closing during token admission releases the pending lease without contacting Google',async()=>{
+ const controller=new AbortController(),calls=[];
+ const db={rpc:async(name,args)=>{calls.push({name,args});if(name==='live_voice_admit_v1'){controller.abort();return {data:{state:'admitted'}}}return {data:true}}};
+ await assert.rejects(issueLiveToken(db,user,body,{env,authorize:async()=>true,signal:controller.signal,fetcher:()=>{throw Error('unexpected provider call')}}),{code:'cancelled'});
+ assert.equal(calls.at(-1).name,'live_voice_update_v1');assert.equal(calls.at(-1).args.p_state,'failed');
+});

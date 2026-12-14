@@ -78,7 +78,12 @@ export default async function handler(req,res){
   if(action==='live_token'){
    await limit(a,user,'live_token',30);
    if(!await liveNoticeStatus(a,user))throw new GatewayError('live_consent_required',403);
-   return res.json(await issueLiveToken(a,user,b));
+   const controller=new AbortController();
+   const release=()=>updateLiveSession(a,user,b.session_id,'closed').catch(()=>{});
+   res.once('close',()=>{if(!res.writableEnded){controller.abort();release()}});
+   if(res.destroyed)controller.abort();
+   try{return res.json(await issueLiveToken(a,user,b,{signal:controller.signal}))}
+   finally{if(controller.signal.aborted)await release()}
   }
   if(action==='live_session'){
    await limit(a,user,'live_session',30);
