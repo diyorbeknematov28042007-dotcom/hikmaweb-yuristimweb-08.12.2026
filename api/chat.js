@@ -6,7 +6,7 @@ import {drainBotJob} from '../server/bot-jobs.js';
 import {drainWorkspaceJob} from '../server/workspace-jobs.js';
 import {sessionId} from '../server/session-security.js';
 import {drainOpsAlert,isOpsAdmin} from '../server/ops-alerts.js';
-import {GatewayError} from '../server/providers.js';
+import {GatewayError,MINIMUM_SERVICE_CREDITS} from '../server/providers.js';
 import {notifyCancellation} from '../server/cancellation.js';
 import {PREVIEW_NOTICE_VERSION,previewNoticeAcknowledged,requirePreviewNotice} from '../server/preview-notice.js';
 import {authorizeAttachmentPilot,reserveUpload,confirmUpload,cleanupAttachments} from '../server/attachment-service.js';
@@ -73,8 +73,9 @@ export default async function handler(req,res){
    await limit(a,user,'live_capability',12);
    try{
     await authorizeLive(a,user);
-    const [acknowledged,creditCap]=await Promise.all([liveNoticeStatus(a,user),liveRelayConfig()?liveCreditQuote(a):0]);
-    return res.json({enabled:true,acknowledged,version:LIVE_CONSENT,credit_cap:creditCap});
+    const metered=Boolean(liveRelayConfig());
+    const [acknowledged,creditCap]=await Promise.all([liveNoticeStatus(a,user),metered?liveCreditQuote(a):MINIMUM_SERVICE_CREDITS]);
+    return res.json({enabled:true,acknowledged,version:LIVE_CONSENT,credit_cap:creditCap,fixed_session_charge:!metered});
    }catch{return res.json({enabled:false})}
   }
   if(action==='live_notice_ack'||action==='live_notice_revoke'){

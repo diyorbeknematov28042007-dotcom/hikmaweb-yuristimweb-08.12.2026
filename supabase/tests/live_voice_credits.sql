@@ -6,8 +6,10 @@ declare
  b uuid:=gen_random_uuid();
  c uuid:=gen_random_uuid();
  d uuid:=gen_random_uuid();
+ direct_session uuid:=gen_random_uuid();
  ticket text:=repeat('c',64);
  result jsonb;
+ grant_payload jsonb;
 begin
  insert into auth.users(id) values(u),(other_user);
  insert into public.profiles(id,onboarding_completed) values(u,true),(other_user,true);
@@ -58,10 +60,30 @@ begin
  if public.live_voice_credit_sweep()<>1 then raise exception 'Expiring relay was not closed'; end if;
  if public.stage2_balance(u)<>1816 then raise exception 'Expired relay exceeded the reserve'; end if;
 
+ perform public.live_voice_admit_v1(u,direct_session,'uz');
+ grant_payload:=jsonb_build_object('session_id',direct_session,'token','auth_tokens/synthetic-ticket',
+  'model','gemini-3.8-live','expires_at',clock_timestamp()+interval '120 seconds',
+  'connect_before',clock_timestamp()+interval '45 seconds');
+ if public.live_voice_ready_fixed_credit_v1(other_user,direct_session,grant_payload)<>'expired' then
+  raise exception 'The direct grant accepted the wrong owner';
+ end if;
+ if public.live_voice_ready_fixed_credit_v1(u,direct_session,grant_payload)<>'ready'
+   or public.live_voice_ready_fixed_credit_v1(u,direct_session,grant_payload)<>'ready' then
+  raise exception 'Direct grant issuance or replay failed';
+ end if;
+ if public.stage2_balance(u)<>1814
+   or (select count(*) from public.credit_events where live_session_id=direct_session)<>2 then
+  raise exception 'A direct voice grant should debit two credits exactly once';
+ end if;
+ perform public.live_voice_update_v1(u,direct_session,'closed');
+
  update public.credit_lots set remaining=0 where user_id=u;
  perform public.live_voice_admit_v1(u,d,'uz');
  if public.live_voice_credit_begin(u,d,ticket)->>'state'<>'insufficient' then raise exception 'Admitted an empty wallet';end if;
  if exists(select 1 from public.live_voice_credit_sessions where id=d) then raise exception 'Logged an unfunded reservation';end if;
+ if public.live_voice_ready_fixed_credit_v1(u,d,grant_payload||jsonb_build_object('session_id',d))<>'insufficient' then
+  raise exception 'The direct grant accepted an empty wallet';
+ end if;
 
  if has_function_privilege('authenticated','public.live_voice_credit_turn(uuid,integer,integer[])','EXECUTE')
   or has_table_privilege('anon','public.live_voice_credit_sessions','SELECT') then

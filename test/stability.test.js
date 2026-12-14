@@ -32,7 +32,8 @@ test('ambiguous Live HTTP retry requests one provider token and replays its cach
  let grant=null,providerCalls=0;
  const db={rpc:async(name,args)=>{
   if(name==='live_voice_admit_v1')return {data:grant?{state:'ready',grant}:{state:'admitted'}};
-  if(name==='live_voice_ready_v1'){grant=args.p_grant;return {data:true}}
+  if(name==='stage2_balance')return {data:2};
+  if(name==='live_voice_ready_fixed_credit_v1'){grant=args.p_grant;return {data:'ready'}}
   throw Error('unexpected mutation');
  }};
  const opts={env,authorize:async()=>true,fetcher:async()=>{providerCalls++;return Response.json({name:'auth_tokens/synthetic-token-only'})}};
@@ -40,9 +41,17 @@ test('ambiguous Live HTTP retry requests one provider token and replays its cach
  assert.deepEqual(first,replay);assert.equal(providerCalls,1);assert.equal(first.session_id,id);assert.ok(!JSON.stringify(first).includes('synthetic"'));
 });
 test('failed provider token issuance releases its lease and preserves the distinct provider error',async()=>{
- const calls=[];const db={rpc:async(name,args)=>{calls.push({name,args});return {data:name==='live_voice_admit_v1'?{state:'admitted'}:true}}};
+ const calls=[];const db={rpc:async(name,args)=>{calls.push({name,args});return {data:name==='live_voice_admit_v1'?{state:'admitted'}:name==='stage2_balance'?2:true}}};
  await assert.rejects(issueLiveToken(db,user,body,{env,authorize:async()=>true,fetcher:async()=>new Response('{}',{status:429})}),{code:'live_provider_limit'});
  assert.equal(calls.at(-1).name,'live_voice_update_v1');assert.equal(calls.at(-1).args.p_state,'failed');assert.equal(calls.at(-1).args.p_user,user);
+});
+test('Live with fewer than two credits releases its lease before contacting Google',async()=>{
+ const calls=[];const db={rpc:async(name)=>{
+  calls.push(name);
+  return {data:name==='live_voice_admit_v1'?{state:'admitted'}:name==='stage2_balance'?1:true};
+ }};
+ await assert.rejects(issueLiveToken(db,user,body,{env,authorize:async()=>true,fetcher:()=>{throw Error('unexpected provider request')}}),{code:'insufficient_credits'});
+ assert.deepEqual(calls,['live_voice_admit_v1','stage2_balance','live_voice_update_v1']);
 });
 test('Live pending, active, full and anti-abuse rejection never call Google',async()=>{
  for(const [state,code] of [['pending','live_pending'],['busy','live_in_progress'],['full','live_capacity'],['limited','live_attempt_limit']]){

@@ -123,3 +123,38 @@ test('voice relay sends a verified turn to the ledger before closing the connect
   assert.equal(relay.sent[1].usageMetadata,undefined);
  }finally{relay.dispatchEvent(new Event('close'));await Promise.all(work)}
 });
+
+test('free Gemini still debits two wallet credits for a completed answer and zero for failure',async t=>{
+ const original=process.env.GEMINI_API_KEY;
+ process.env.GEMINI_API_KEY='synthetic-free';
+ t.after(()=>{if(original===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=original});
+ const calls=[];
+ let failed=false;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  assert.match(url,/streamGenerateContent/);
+  assert.equal(options.headers['x-goog-api-key'],'synthetic-free');
+  if(failed)return new Response('{}',{status:503});
+  const data={candidates:[{content:{parts:[{text:'Synthetic answer'}]},finishReason:'STOP'}],
+   usageMetadata:{promptTokenCount:10,candidatesTokenCount:5}};
+  return new Response('data: '+JSON.stringify(data)+'\n\n');
+ });
+ const config={...pricing,free_preview:true};
+ const db={from(name){
+  const q={select:()=>q,eq:()=>q,update:()=>q,async single(){return {data:name==='ai_modes'?config:{enabled:true}}},async maybeSingle(){return {data:{notice_version:'free_ai_notice_v2'}}}};
+  return q;
+ },async rpc(name,args){
+  calls.push({name,args});
+  const values={stage2_begin:id,stage21_admit:{state:'admitted',attempt:1},stage55_budget_permit:'allowed',stage2_finish:failed?0:2,stage2_balance:1998};
+  return {data:values[name]??true};
+ }};
+ const body={mode:'chat',lang:'uz',text:'General question',general_question:true};
+ assert.equal(formatStatus({balance:2000,pro:false,modes:[config]}).modes[0].credit_cap,2);
+ const reply=await runGeneration(db,owner,body,'mini',()=>{});
+ assert.equal(reply.charged,2);
+ assert.equal(calls.find(x=>x.name==='stage2_begin').args.p_reserve,2);
+ assert.equal(calls.find(x=>x.name==='stage2_finish').args.p_actual,2);
+ assert.equal(calls.find(x=>x.name==='stage2_finish').args.p_usd,0);
+ failed=true;
+ await assert.rejects(()=>runGeneration(db,owner,body,'mini',()=>{}),{code:'provider_unavailable'});
+ assert.equal(calls.findLast(x=>x.name==='stage2_finish').args.p_actual,0);
+});

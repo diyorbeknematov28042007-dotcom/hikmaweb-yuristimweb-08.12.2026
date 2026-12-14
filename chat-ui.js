@@ -49,6 +49,11 @@ const creditQuote={
  ru:n=>`Будет зарезервировано до ${n} кредитов. Неиспользованные кредиты вернутся на баланс.`,
  en:n=>`Up to ${n} credits will be reserved. Unused credits will return to your balance.`
 };
+const fixedVoiceQuote={
+ uz:n=>`Ulanish ruxsati tayyor bo‘lganda ${n} kredit yechiladi.`,
+ ru:n=>`При выдаче разрешения на подключение спишется ${n} кредита.`,
+ en:n=>`${n} credits are charged when the connection grant is issued.`
+};
 const meteredVoiceNotice={
  uz:'Ovoz Yuristim orqali Google Gemini’ga uzatiladi. Audio va transkripsiya tarixga saqlanmaydi. Shaxsiy yoki maxfiy ma’lumot aytmang.',
  ru:'Аудио передаётся в Google Gemini через Yuristim. Аудио и расшифровка не сохраняются в истории. Не сообщайте личные или конфиденциальные данные.',
@@ -69,7 +74,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  let lang=W[initialLang]?initialLang:'uz',mode='chat',conversation=null,rows=[],status=null,files=[],busy=false,disposed=false,active=null,recognition=null,speaking=false,stopRequested=false,epoch=0,service='ai',archivedThread=false,menu=null,disposeCampus=null,disposeProfile=null,loadingThread=false,olderAvailable=false,olderLoading=false;
  const cache=createReadCache();let bootFlight=null,profileIdentity=null;
  const t=k=>W[lang][k]||W.uz[k]||W[lang].failed;
- const noticeVersion='free_ai_notice_v2';let noticeChecking=false,liveCreditCap=0;
+ const noticeVersion='free_ai_notice_v2';let noticeChecking=false,liveCreditCap=0,fixedVoiceCharge=false;
  const noticeWords={
   uz:{title:'Muhim ma’lumot',copy:'Yuristim AI xato qilishi mumkin. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google bepul xizmatidagi so‘rov va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin.',ok:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',error:'Tasdiqni saqlab bo‘lmadi. Qayta urinib ko‘ring.'},
   ru:{title:'Важная информация',copy:'Yuristim AI может ошибаться. Не отправляйте личные или конфиденциальные данные. Google может использовать запросы и ответы бесплатного сервиса для его улучшения.',ok:'Понятно',details:'Подробнее',cancel:'Отмена',error:'Не удалось сохранить подтверждение. Повторите попытку.'},
@@ -135,15 +140,15 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   en:{inProgress:'Your previous voice session is still closing. Try reconnecting shortly.',capacity:'All voice connections are in use. Try again shortly.',disconnected:'The voice connection dropped.',microphoneEnded:'The microphone was disconnected or access was lost.'}
  };
  const liveNoticeWords={
- uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha. Bepul sinov: 0 kredit.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
- ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут. Бесплатный тест: 0 кредитов.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
- en:{heading:'Important information',copy:'Audio is sent to Google Gemini and may be used to improve its free service. Do not share personal or confidential information. Audio and transcripts are not saved in Yuristim history. Sessions last up to 2 minutes. Free preview: 0 credits.',accept:'I understand',details:'Learn more',cancel:'Cancel',start:'Start',revoke:'Withdraw voice consent',revoked:'Voice consent withdrawn.'}
+ uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
+ ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
+ en:{heading:'Important information',copy:'Audio is sent to Google Gemini and may be used to improve its free service. Do not share personal or confidential information. Audio and transcripts are not saved in Yuristim history. Sessions last up to 2 minutes.',accept:'I understand',details:'Learn more',cancel:'Cancel',start:'Start',revoke:'Withdraw voice consent',revoked:'Voice consent withdrawn.'}
  };
  function refreshLiveCapability(force=false){
   if(disposed||mode!=='chat')return Promise.resolve(false);
   if(liveFlight)return liveFlight;
   if(!force&&Date.now()-liveCheckedAt<30000)return Promise.resolve(liveAllowed);
-  liveFlight=rawApi('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;liveCreditCap=Number.isSafeInteger(r.credit_cap)&&r.credit_cap>0?r.credit_cap:0;liveNoticeKnown=liveAllowed&&r.version===liveNoticeVersion&&typeof r.acknowledged==='boolean';liveAcknowledged=liveNoticeKnown&&r.acknowledged===true;liveCheckedAt=Date.now();return liveAllowed&&liveNoticeKnown}).catch(()=>{liveAllowed=false;liveNoticeKnown=false;liveAcknowledged=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
+  liveFlight=rawApi('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;fixedVoiceCharge=r.fixed_session_charge===true;liveCreditCap=Number.isSafeInteger(r.credit_cap)&&r.credit_cap>0?r.credit_cap:0;liveNoticeKnown=liveAllowed&&r.version===liveNoticeVersion&&typeof r.acknowledged==='boolean';liveAcknowledged=liveNoticeKnown&&r.acknowledged===true;liveCheckedAt=Date.now();return liveAllowed&&liveNoticeKnown}).catch(()=>{liveAllowed=false;liveNoticeKnown=false;liveAcknowledged=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
  }
  async function openLiveVoice(){
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
@@ -164,11 +169,11 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const transcript=el('div','live-owl-transcript');transcript.hidden=true;let lines=[],captionOn=false,session=null,ended=false;
   const footer=el('div','live-owl-footer'),start=textBtn(w.start,()=>begin(false),'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');start.hidden=true;
   const consent=el('div','live-owl-consent'),consentCard=el('div','live-owl-consent-card');consent.hidden=true;consentCard.setAttribute('role','group');consentCard.setAttribute('aria-labelledby','live-consent-title');
-  const voiceQuote=creditCap?creditQuote[lang](creditCap):'';if(voiceQuote)center.append(el('small','chat-credit-cap',voiceQuote));
+  const voiceQuote=creditCap?(fixedVoiceCharge?fixedVoiceQuote:creditQuote)[lang](creditCap):'';if(voiceQuote)center.append(el('small','chat-credit-cap',voiceQuote));
   const noticeTitle=el('h3','',w.heading);noticeTitle.id='live-consent-title';
   const details=el('a','notice-detail',w.details);details.href='/ommaviyofferta';details.target='_blank';details.rel='noopener noreferrer';
   const accept=textBtn(w.accept,()=>begin(true),'chat-option chat-primary'),cancel=textBtn(w.cancel,end,'chat-option');
-  const consentError=el('p','notice-error');consentError.setAttribute('role','alert');const consentActions=el('div','notice-actions');consentActions.append(cancel,accept);consentCard.append(noticeTitle,el('p','',creditCap?meteredVoiceNotice[lang]:w.copy));consentCard.append(details,consentError,consentActions);consent.append(consentCard);
+  const consentError=el('p','notice-error');consentError.setAttribute('role','alert');const consentActions=el('div','notice-actions');consentActions.append(cancel,accept);consentCard.append(noticeTitle,el('p','',creditCap&&!fixedVoiceCharge?meteredVoiceNotice[lang]:w.copy));consentCard.append(details,consentError,consentActions);consent.append(consentCard);
   function control(path,label,fn,cls=''){return iconBtn(path,label,fn,'live-owl-button '+cls)}
   const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.setAttribute('aria-pressed',String(off));mute.setAttribute('aria-label',off?l.unmute:l.mute);mute.title=off?l.unmute:l.mute});
   const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
@@ -197,7 +202,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    session=createLiveSession({api:voiceApi,lang,onState:updateState,onLevel:n=>{if(!ended)orb.style.setProperty('--voice-level',String(n))},onSeconds:n=>{seconds.hidden=false;seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{if(ended)return;const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>{const p=el('p','');p.append(el('strong','',row.role==='user'?l.you+': ':l.brand+': '),document.createTextNode(row.text));return p}));if(captionOn)transcript.scrollTop=transcript.scrollHeight}});
    liveSession=session;session.start();
   }
-  function cleanup(){if(ended)return;ended=true;session?.close();session=null;liveSession=null;lines=[];transcript.replaceChildren()}
+  function cleanup(){if(ended)return;ended=true;session?.close();if(creditCap){cache.invalidate();refreshStatus()}session=null;liveSession=null;lines=[];transcript.replaceChildren()}
   function end(){cleanup();if(liveDialog.open)liveDialog.close();if(!disposed)mic.focus({preventScroll:true})}
   liveDialog.addEventListener('close',cleanup,{once:true});liveDialog.showModal();
   if(!liveAcknowledged)showConsent();

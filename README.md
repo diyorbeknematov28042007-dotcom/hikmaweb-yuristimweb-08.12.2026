@@ -9,7 +9,7 @@ Bu README yangi dasturchi yoki yangi AI chat uchun birinchi o‘qiladigan hujjat
 
 Eng yangi [14.12.2026 audit va release dalillari](docs/AUDIT-2026-12-14.md): Muloqot biriktirmalari haqiqiy token hisobidan tekshiriladi; Live Voice idempotent sessiya leaselaridan foydalanadi. Jismoniy iPhone/Mini App sinovi alohida qoladi. Pullik Ish rejimi o‘chiq.
 
-[Rasm va kredit bo‘yicha qo‘shimcha tekshiruv](docs/IMAGE-CREDIT-2026-12-14.md): katta telefon rasmini siqishdan oldingi 5 MB to‘sig‘i tuzatildi, HEIC/HEIF uchun mahalliy konvertatsiya qo‘shildi. Bepul Muloqot va Live Voice hozir 0 kredit; narxlash o‘zgartirilmadi.
+[Rasm va kredit bo‘yicha qo‘shimcha tekshiruv](docs/IMAGE-CREDIT-2026-12-14.md): katta telefon rasmini siqishdan oldingi 5 MB to‘sig‘i tuzatildi, HEIC/HEIF uchun mahalliy konvertatsiya qo‘shildi. Bu tekshiruv 0 kreditli tarixiy preview holatini hujjatlashtiradi.
 
 Bot CLI alohida `bot/package.json` va lockfileda mahkamlangan: `npm --prefix bot ci --ignore-scripts`, `npm --prefix bot run check`; production uchun `npm --prefix bot run deploy`, secretsiz branch preview uchun `npm --prefix bot run preview`. Preview production kalitlari va bazasini meros olmaydi; maxsus test resurslarisiz webhook 503 qaytaradi.
 
@@ -175,7 +175,7 @@ Work run: maksimal 8 tartibli step (outline, research, draft, review, finalize);
 | Kredit | 1 kredit = 1 so‘m; tarif hisoblangan haqiqiy token xarajatining 4x modeli |
 | Free | Haftasiga 2 000 kredit, Toshkent vaqti dushanba 00:00; davrga o‘tmaydi |
 | Pro | 49 000 so‘m / 30 kun; 70 000 kredit; haftalik grant alohida |
-| Preview | Gemini free preview 0 kredit; paid billing yoqilsa avval pricing/free_preview qayta sozlanadi |
+| Preview | Muvaffaqiyatli Muloqot javobi va berilgan Live Voice ulanish ruxsati 2 kredit. Gemini bepul provider rejimida qoladi. |
 | Fayllar | Free 3 ta / 5 MB, Pro 10 ta / 50 MB; 50 MB umumiy cap, 90 000 ajratilgan belgi; faqat Ish |
 | Joriy concurrency | Bitta outstanding AI vazifa/account, cross-channel; Pro 5 parallel maqsadi hali joriy emas |
 
@@ -376,7 +376,8 @@ Sintetik testlar: 24 parallel create, 32 parallel claim PostgreSQL CI; 34 accoun
 
 Ikkala oqim mavjud hamyondan foydalanadi. Veb va Mini App’da yuqori chegara ma’lumot sifatida ko‘rsatiladi. Kredit hisobi yuborish yoki ovozni boshlash amalidan keyin serverda boshlanadi. Server band qilingan summaning ishlatilmagan qismini qaytaradi. Formula tasdiqlangan provayder narxi, USD/UZS kursi va mavjud ×4 koeffitsiyentiga asoslanadi.
 
-- Muloqot uchun `CHAT_CREDIT_BILLING_ENABLED`, `GEMINI_PAID_PROJECT_VERIFIED` va alohida `GEMINI_PAID_API_KEY` talab qilinadi. `ai_modes` dagi `chat` narxlari va global USD budjeti tasdiqlangandan keyin `free_preview` o‘chiriladi. Server shu rejimda matn va biriktirma tokenlarini hisoblab, mavjud kredit rezervi va settlement funksiyalaridan foydalanadi. Telegram bot va navbatdagi Muloqot so‘rovlari ham shu hamyon orqali serverda hisoblanadi.
-- Live Voice uchun `20261215010000_live_voice_credits.sql` migratsiyasini avval sinov bazasiga qo‘llang. Narx qatori o‘chiq holatda yaratiladi. Voice krediti faol bo‘lganda Cloudflare Worker audio oqimini Google’ga uzatadi va faqat Google qaytargan to‘liq turn sarfini hisobga oladi. Audio yoki transkripsiya bazaga yozilmaydi. Tasdiqlanmagan sarf uchun kredit yechilmaydi. Uzilgan sessiya rezervi rejalashtirilgan vazifa orqali yakunlanadi.
+- Bepul Gemini rejimida Muloqot 2 kredit band qiladi va yakunlangan javob uchun yechadi. Live Voice serveri ulanish ruxsatini saqlash bilan bir tranzaksiyada 2 kredit hisoblaydi. Google ruxsat bermasa kredit yechilmaydi. Keyinchalik token bo‘yicha hisob yoqilsa, muvaffaqiyatli xizmat uchun 2 kredit minimum qo‘llanadi.
+- Muloqotning token bo‘yicha pullik hisobi uchun `CHAT_CREDIT_BILLING_ENABLED`, `GEMINI_PAID_PROJECT_VERIFIED` va alohida `GEMINI_PAID_API_KEY` talab qilinadi. `ai_modes` dagi `chat` narxlari va global USD budjeti tasdiqlangandan keyin `free_preview` o‘chiriladi. Server shu rejimda matn va biriktirma tokenlarini hisoblab, mavjud kredit rezervi va settlement funksiyalaridan foydalanadi. Telegram bot va navbatdagi Muloqot so‘rovlari ham shu hamyon orqali serverda hisoblanadi.
+- Live Voice uchun `20261214202641_live_voice_credits.sql` migratsiyasini avval sinov bazasiga qo‘llang. Narx qatori o‘chiq holatda yaratiladi. Voice krediti faol bo‘lganda Cloudflare Worker audio oqimini Google’ga uzatadi va faqat Google qaytargan to‘liq turn sarfini hisobga oladi. Audio yoki transkripsiya bazaga yozilmaydi. Tasdiqlanmagan sarf uchun kredit yechilmaydi. Uzilgan sessiya rezervi rejalashtirilgan vazifa orqali yakunlanadi.
 - `LIVE_VOICE_RELAY_URL` aniq Worker domeni va `/live/` yo‘li bilan beriladi. `LIVE_VOICE_RELAY_SECRET` ikkala serverda bir xil bo‘ladi. Worker’da alohida `GEMINI_PAID_LIVE_API_KEY` va `GEMINI_PAID_LIVE_PROJECT_VERIFIED` kerak. Sinov frontendi boshqa domen bo‘lsa, aniq `LIVE_VOICE_CLIENT_ORIGIN` belgilanadi. CSP majburiy qo‘llansa, `connect-src` ga aynan shu Worker domeni qo‘shiladi.
 - Live tarifini yoqishdan oldin tanlangan model uchun matn, audio, cache va chiqish narxlarini tasdiqlang. Izolyatsiyalangan hisobda Google qaytargan modality tokenlari to‘liq ekanini, har turn uchun bir marta qayd etilishini va provider hisobi bilan mosligini tekshiring. Provider sarfini sessiya chegarasi va loyiha budjeti bilan sinang. `LIVE_VOICE_METERED_ENABLED` o‘chirilsa, mavjud bepul pilot yo‘li ishlatiladi va qolgan rezervlar yakunlanadi.

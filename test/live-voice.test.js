@@ -5,18 +5,19 @@ import {liveSocketUrl,pcmBase64,decodePCM,liveSetup,voiceLevel} from '../live-vo
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const session_id='33333333-3333-4333-8333-333333333333';
-const leaseDb=(state='admitted')=>({rpc:async name=>({data:name==='live_voice_admit_v1'?{state}:true})});
+const voiceResults=state=>({live_voice_admit_v1:{state},stage2_balance:2,live_voice_ready_fixed_credit_v1:'ready'});
+const leaseDb=(state='admitted')=>({rpc:async name=>({data:voiceResults(state)[name]??true})});
 const now=Date.UTC(2026,11,13,9),clock=()=>now,env={LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL,GEMINI_LIVE_API_KEY:'test-key'};
 test('live pilot disabled by default, requires verified free project and fixed model',()=>{
  assert.equal(liveEnabled({}),false);assert.equal(liveEnabled(env),true);assert.equal(liveEnabled({...env,GEMINI_LIVE_MODEL:'other'}),false);assert.equal(liveEnabled({...env,LIVE_VOICE_FREE_TIER_VERIFIED:'false'}),false);
  const req=liveTokenRequest('uz',now);assert.equal(req.uses,1);assert.equal(Date.parse(req.expireTime)-now,120000);assert.equal(Date.parse(req.newSessionExpireTime)-now,45000);assert.equal(req.bidiGenerateContentSetup.model,'models/'+LIVE_MODEL);assert.deepEqual(req.bidiGenerateContentSetup.generationConfig.responseModalities,['AUDIO']);assert.throws(()=>liveTokenRequest('xx',now));
 });
 test('token issuance requires consent, global and account limits, never returns permanent key',async()=>{
- const calls=[];const a={rpc:async(name,args)=>{calls.push(args);return {data:name==='live_voice_admit_v1'?{state:'admitted'}:true}}};const authorize=async()=>true;
+ const calls=[];const a={rpc:async(name,args)=>{calls.push(args);return {data:voiceResults('admitted')[name]??true}}};const authorize=async()=>true;
  const fetcher=async(url,opts)=>{assert.match(url,/\/v1beta\/auth_tokens$/);assert.equal(opts.headers['x-goog-api-key'],'test-key');assert.equal(JSON.parse(opts.body).uses,1);return Response.json({name:'auth_tokens/testtoken123456'})};
  await assert.rejects(issueLiveToken(a,'u',{lang:'uz'},{env,clock,authorize,fetcher}),{code:'live_consent_required'});assert.equal(calls.length,0);
  const g=await issueLiveToken(a,'u',{lang:'uz',consent:LIVE_CONSENT,session_id},{env,clock,authorize,fetcher});
- assert.equal(calls.length,2);assert.equal(calls[0].p_user,'u');assert.equal(calls[0].p_session,session_id);assert.equal(calls[1].p_grant.session_id,session_id);assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
+ assert.equal(calls.length,3);assert.equal(calls[0].p_user,'u');assert.equal(calls[0].p_session,session_id);assert.equal(calls[2].p_grant.session_id,session_id);assert.equal(g.token,'auth_tokens/testtoken123456');assert.ok(!JSON.stringify(g).includes('test-key'));
  assert.equal(new URL(liveSocketUrl(g,now)).searchParams.get('access_token'),g.token);assert.equal(liveSetup(g).setup.model,'models/'+LIVE_MODEL);assert.deepEqual(liveSetup(g).setup.generationConfig,{responseModalities:['AUDIO']});assert.deepEqual(liveSetup(g).setup,liveTokenRequest('uz',now).bidiGenerateContentSetup);assert.equal(Object.hasOwn(liveSetup(g).setup,'responseModalities'),false);
  await assert.rejects(issueLiveToken(leaseDb('limited'),'u',{lang:'uz',consent:LIVE_CONSENT,session_id},{env,clock,authorize,fetcher:()=>{throw Error('unexpected fetch')}}),{code:'live_attempt_limit'});
 });

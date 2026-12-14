@@ -1,5 +1,5 @@
 // All authenticated, onboarded accounts may use the free-tier Gemini Live pilot. Separate from text generation and the credit ledger.
-import {GatewayError} from './providers.js';
+import {GatewayError,MINIMUM_SERVICE_CREDITS} from './providers.js';
 import {randomUUID} from 'node:crypto';
 export const LIVE_MODEL='gemini-3.8-live';
 export const LIVE_SECONDS=120;
@@ -64,6 +64,10 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  const now=clock(),payload=liveTokenRequest(body.lang,now);
  try{
  if(signal?.aborted)fail('cancelled',499);
+ const balance=await a.rpc('stage2_balance',{p_user:user});
+ if(balance.error||balance.data===null||!Number.isSafeInteger(Number(balance.data)))fail('live_unavailable',503);
+ if(Number(balance.data)<MINIMUM_SERVICE_CREDITS)fail('insufficient_credits',402);
+ if(signal?.aborted)fail('cancelled',499);
  let r;
  try{r=await fetcher(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':liveKey(env)},body:JSON.stringify(payload),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)})}catch{fail(signal?.aborted?'cancelled':'live_unavailable',signal?.aborted?499:502)}
  if(signal?.aborted)fail('cancelled',499);
@@ -72,9 +76,10 @@ export async function issueLiveToken(a,user,body,{env=process.env,clock=Date.now
  if(typeof data?.name!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(data.name))fail('live_unavailable',502);
  // Return only the single-use token. Never log response, permanent key, audio or transcript.
  const grant={token:data.name,model:LIVE_MODEL,setup:payload.bidiGenerateContentSetup,expires_at:payload.expireTime,connect_before:payload.newSessionExpireTime,seconds:LIVE_SECONDS,session_id:body.session_id};
- const saved=await a.rpc('live_voice_ready_v1',{p_user:user,p_session:body.session_id,p_grant:grant});
- if(saved.error||saved.data!==true)fail('live_unavailable',503);
  if(signal?.aborted)fail('cancelled',499);
+ const saved=await a.rpc('live_voice_ready_fixed_credit_v1',{p_user:user,p_session:body.session_id,p_grant:grant});
+ if(saved.data==='insufficient')fail('insufficient_credits',402);
+ if(saved.error||saved.data!=='ready')fail('live_unavailable',503);
  return grant;
  }catch(e){await updateLiveSession(a,user,body.session_id,'failed').catch(()=>{});throw e}
 }

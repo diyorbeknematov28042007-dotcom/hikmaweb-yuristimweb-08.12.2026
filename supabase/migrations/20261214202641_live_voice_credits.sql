@@ -49,7 +49,7 @@ grant select,insert,update on public.live_voice_credit_sessions to service_role;
 
 create function public.live_voice_credit_quote()
 returns bigint language sql security invoker set search_path='' as $$
- select ceil(max_session_usd * usd_uzs * 4)::bigint
+ select greatest(2,ceil(max_session_usd * usd_uzs * 4))::bigint
  from public.live_voice_credit_price where singleton and enabled
 $$;
 
@@ -79,7 +79,7 @@ begin
  end if;
  select * into price from public.live_voice_credit_price where singleton and enabled for share;
  if not found then return jsonb_build_object('state','unavailable'); end if;
- cap := ceil(price.max_session_usd * price.usd_uzs * 4);
+ cap := greatest(2,ceil(price.max_session_usd * price.usd_uzs * 4));
  select * into s from public.live_voice_sessions where id=p_session and user_id=p_user for update;
  if not found or s.state<>'pending' or s.lease_until<=n then return jsonb_build_object('state','expired'); end if;
  perform public.stage2_weekly(p_user);
@@ -195,7 +195,8 @@ begin
  if not found then return null; end if;
  if q.state='settled' then return jsonb_build_object('state','settled','charged',q.charged); end if;
  if p_owner is not null and q.state='active' then return jsonb_build_object('state','active'); end if;
- charge := least(q.reserved,ceil(q.used_usd*(q.price->>'usd_uzs')::numeric*4)::bigint);
+ charge := case when q.turn_count=0 then 0
+  else least(q.reserved,greatest(2,ceil(q.used_usd*(q.price->>'usd_uzs')::numeric*4)::bigint)) end;
  due := charge;
  for item in select value from jsonb_array_elements(q.allocations) loop
   amount := least(due,(item->>'amount')::bigint);
@@ -229,12 +230,62 @@ begin
  return closed;
 end $$;
 
+-- The direct Google connection does not report usage to Yuristim.
+-- Charge two product credits once a usable grant is saved, in the same transaction.
+create function public.live_voice_ready_fixed_credit_v1(p_user uuid,p_session uuid,p_grant jsonb)
+returns text language plpgsql security invoker set search_path='' as $$
+declare
+ n timestamptz;
+ lot record;
+ amount bigint;
+ remaining_need bigint := 2;
+ allocations jsonb := '[]';
+begin
+ perform pg_advisory_xact_lock(hashtextextended(p_user::text,2));
+ n:=clock_timestamp();
+ if exists(select 1 from public.live_voice_credit_sessions
+   where id=p_session and user_id=p_user and state='settled' and price->>'kind'='fixed_grant') then
+  return case when exists(select 1 from public.live_voice_sessions where id=p_session and user_id=p_user
+     and state='ready' and grant_data=p_grant and (grant_data->>'connect_before')::timestamptz>n)
+   then 'ready' else 'expired' end;
+ end if;
+ if not exists(select 1 from public.live_voice_sessions where id=p_session and user_id=p_user and state='pending' and lease_until>n)
+  or not exists(select 1 from public.live_voice_notice_ack where user_id=p_user and notice_version='public_voice_v1') then
+  return 'expired';
+ end if;
+ perform public.stage2_weekly(p_user);
+ if (select coalesce(sum(remaining),0) from public.credit_lots
+   where user_id=p_user and starts_at<=n and (expires_at is null or expires_at>n))<2 then
+  return 'insufficient';
+ end if;
+ if (p_grant->>'connect_before')::timestamptz is null or (p_grant->>'connect_before')::timestamptz<=n
+  or not public.live_voice_ready_v1(p_user,p_session,p_grant) then
+  return 'expired';
+ end if;
+ for lot in select id,remaining from public.credit_lots where user_id=p_user and starts_at<=n
+  and remaining>0 and (expires_at is null or expires_at>n)
+  order by case kind when 'weekly' then 0 when 'subscription' then 1 else 2 end,expires_at nulls last,id for update loop
+  amount:=least(lot.remaining,remaining_need);
+  update public.credit_lots set remaining=remaining-amount where id=lot.id;
+  allocations:=allocations||jsonb_build_array(jsonb_build_object('lot',lot.id,'amount',amount));
+  remaining_need:=remaining_need-amount;
+  exit when remaining_need=0;
+ end loop;
+ if remaining_need<>0 then raise exception 'insufficient_credits'; end if;
+ insert into public.live_voice_credit_sessions(id,user_id,ticket_hash,state,connect_before,expires_at,price,reserved,allocations,charged,settled_at)
+ values(p_session,p_user,'','settled',(p_grant->>'connect_before')::timestamptz,(p_grant->>'expires_at')::timestamptz,
+  '{"kind":"fixed_grant"}',2,allocations,2,n);
+ insert into public.credit_events(user_id,live_session_id,kind,amount)
+ values(p_user,p_session,'reserve',-2),(p_user,p_session,'charge',-2);
+ return 'ready';
+end $$;
+
 revoke all on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text),
  public.live_voice_credit_claim(uuid,text),public.live_voice_credit_turn(uuid,integer,integer[]),
- public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep() from public,anon,authenticated;
+ public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep(),public.live_voice_ready_fixed_credit_v1(uuid,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.live_voice_credit_quote(),public.live_voice_credit_begin(uuid,uuid,text),
  public.live_voice_credit_claim(uuid,text),public.live_voice_credit_turn(uuid,integer,integer[]),
- public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep() to service_role;
+ public.live_voice_credit_close(uuid,uuid),public.live_voice_credit_sweep(),public.live_voice_ready_fixed_credit_v1(uuid,uuid,jsonb) to service_role;
 
 -- The standalone test fixture has no pg_cron extension.
 do $$
