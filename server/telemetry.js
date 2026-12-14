@@ -2,7 +2,7 @@
 export function observeRequest(res,area,action,{clock=Date.now,logger=console,sample=Math.random}={}){
  const start=clock();let emitted=false;
  const safeArea=['auth','chat','telegram','bot'].includes(area)?area:'other';
- const allowed=new Set(['register','username_available','login','telegram_login','mini_resume','refresh','profile','name','link_mini','logout','change_password','active_sessions','revoke_sessions','recovery_status','recover_password','bootstrap','status','list','history','history_before','conversation_mutate','profile_summary','profile_preferences','credit_history','usage_history','login_history','campus_progress','campus_mark','generate','cancel','bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_drain','bot_jobs','bot_cancel','ops_alert_drain','ops_check','deletion_status','deletion_review','deletion_request','deletion_withdraw','telegram_account','workspace_enqueue','workspace_jobs','workspace_cancel','workspace_drain','live_capability','live_token','live_session','live_notice_ack','live_notice_revoke','attachment_capability','attachment_reserve','attachment_confirm','attachment_cleanup']);
+ const allowed=new Set(['register','username_available','login','telegram_login','mini_resume','refresh','profile','name','link_mini','logout','change_password','active_sessions','revoke_sessions','recovery_status','recover_password','bootstrap','status','list','history','history_before','conversation_mutate','profile_summary','profile_preferences','credit_history','usage_history','login_history','campus_progress','campus_mark','generate','cancel','bot_message','bot_new','bot_status','bot_logins','bot_enqueue','bot_drain','bot_jobs','bot_cancel','ops_alert_drain','ops_check','deletion_status','deletion_review','deletion_request','deletion_withdraw','telegram_account','workspace_enqueue','workspace_jobs','workspace_cancel','workspace_drain','live_capability','live_token','live_session','live_notice_ack','live_notice_revoke','attachment_capability','attachment_reserve','attachment_confirm','attachment_cleanup','attachment_diagnostic']);
  const safeAction=allowed.has(action)?action:'unknown';
  function finish(aborted){
   if(emitted)return;emitted=true;
@@ -17,3 +17,9 @@ const streamCodes=new Set(['budget_limit','budget_unavailable','failed','databas
 export function observeStreamError(code,logger=console){logger.warn(JSON.stringify({event:'ai_stream_error',area:'chat',code:streamCodes.has(code)?code:'other'}))}
 
 export function observeGatewayError(code,logger=console){logger.warn(JSON.stringify({event:'gateway_error',area:'chat',code:streamCodes.has(code)?code:'other'}))}
+
+// Allowlisted client diagnostics only. Never log names, bytes, text or raw exceptions.
+export function observeAttachmentClientError(report,logger=console){
+ if(!['fileError','attachment_type','attachment_source_limit','attachment_pixel_limit','attachment_decode','attachment_encode'].includes(report?.code)||!['source','prepare'].includes(report.stage)||!['image/jpeg','image/png','image/webp','image/heic','image/heif','unknown'].includes(report.format)||!['le5mb','le20mb','gt20mb','unknown'].includes(report.size_class)||!['web','mini'].includes(report.platform))return false;
+ const {code,stage,format,size_class,platform}=report;logger.warn(JSON.stringify({event:'attachment_client_error',code,stage,format,size_class,platform}));return true;
+}

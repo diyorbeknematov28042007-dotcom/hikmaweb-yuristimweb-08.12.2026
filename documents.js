@@ -1,5 +1,6 @@
 // Local document processing. No file bytes are sent to third-party conversion services.
-import {PUBLIC_TEXT_BYTES,PUBLIC_FILE_BYTES,selectedImageMime} from './attachment-policy.js';
+import {PUBLIC_TEXT_BYTES,PUBLIC_FILE_BYTES,PUBLIC_IMAGE_SOURCE_BYTES,PUBLIC_IMAGE_PIXELS,PUBLIC_IMAGE_BYTES,selectedImageMime} from './attachment-policy.js';
+import {heicDimensions} from './image-source.js';
 const cache=new Map();
 function loadScript(url){if(!cache.has(url))cache.set(url,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>{cache.delete(url);reject(Error('fileError'))};document.head.append(s)}));return cache.get(url)}
 export const isSupported=name=>/\.(txt|md|csv|json|pdf|docx)$/i.test(name);
@@ -30,26 +31,37 @@ export async function downloadWord(text){
  const blob=await d.Packer.toBlob(doc);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Yuristim-'+new Date().toISOString().slice(0,10)+'.docx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 
- // Re-encode selected public images locally; strip original EXIF and other metadata.
- export async function preparePublicImage(file){
-  if(!file||file.size<1||file.size>PUBLIC_FILE_BYTES)throw Error('fileError');
-  selectedImageMime(file);
-  const url=URL.createObjectURL(file);
-  try{
-   const img=new Image();
-   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('fileError'));img.src=url});
-   if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>16000000)throw Error('fileError');
-   const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
-   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
-   const ctx=canvas.getContext('2d');if(!ctx)throw Error('fileError');
-   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-   for(const q of [.85,.7,.5]){
-    const data=canvas.toDataURL('image/jpeg',q).split(',')[1];
-    if(data&&data.length<=819200)return data;
-   }
-   throw Error('fileError');
-  }finally{URL.revokeObjectURL(url)}
+// Re-encode locally: no original photo, HEIC bytes or EXIF go to a conversion service.
+export async function preparePublicImage(file){
+ if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>PUBLIC_IMAGE_SOURCE_BYTES)throw Error('attachment_source_limit');
+ const mime=selectedImageMime(file),heic=mime==='image/heic'||mime==='image/heif';
+ if(heic)heicDimensions(await file.arrayBuffer());
+ const urls=[];let canvas=null;
+ async function decode(blob){
+  const url=URL.createObjectURL(blob);urls.push(url);const img=new Image();
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{img.onload=img.onerror=null;reject(Error('attachment_decode'))},15000);img.onload=()=>{clearTimeout(timer);resolve()};img.onerror=()=>{clearTimeout(timer);reject(Error('attachment_decode'))};img.src=url});
+  return img;
  }
+ try{
+  let img;
+  try{img=await decode(file)}catch(e){
+   if(!heic)throw e;
+   // Safari uses its native HEIC decoder. Other browsers load this CSP-safe
+   // decoder lazily from this origin; no unsafe-eval or external upload.
+   try{const {heicTo}=await import('/vendor/heic-to.js');const blob=await heicTo({blob:file,type:'image/jpeg',quality:.85});img=await decode(blob)}catch{throw Error('attachment_decode')}
+  }
+  if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>PUBLIC_IMAGE_PIXELS)throw Error('attachment_pixel_limit');
+  const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const ctx=canvas.getContext('2d');if(!ctx)throw Error('attachment_decode');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  for(const q of [.85,.7,.5]){
+   const encoded=canvas.toDataURL('image/jpeg',q);
+   if(encoded.startsWith('data:image/jpeg;base64,')&&encoded.length-23<=Math.ceil(PUBLIC_IMAGE_BYTES/3)*4)return encoded.slice(23);
+  }
+  throw Error('attachment_encode');
+ }finally{if(canvas)canvas.width=canvas.height=0;for(const url of urls)URL.revokeObjectURL(url)}
+}
 
 // A bounded visual fallback for public PDFs, including mixed text/scanned pages.
 // Do not silently omit unreadable pages or send any original PDF bytes.
