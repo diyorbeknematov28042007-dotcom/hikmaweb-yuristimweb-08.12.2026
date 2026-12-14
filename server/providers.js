@@ -1,6 +1,7 @@
 import {sourcePolicyPrompt} from './legal-source-policy.js';
 // Server-only provider adapters; model and tariff are supplied by ai_modes.
 export class GatewayError extends Error {constructor(code,status=400){super(code);this.code=code;this.status=status}}
+export const MINIMUM_SERVICE_CREDITS=2;
 export const modes=['chat','work'];
 export const validMode=(mode,platform)=>modes.includes(mode)&&(platform!=='bot'||mode==='chat');
 export function geminiKey(config,env=process.env){
@@ -11,7 +12,7 @@ export function geminiKey(config,env=process.env){
 }
 // Status uses the configured maximum. The request reserves a smaller amount when possible.
 export function chatCreditCap(config){
- const cap=Math.max(1,calculateCost(config,Number(config.max_input_tokens),Number(config.max_output_tokens)).credits);
+ const cap=Math.max(MINIMUM_SERVICE_CREDITS,calculateCost(config,Number(config.max_input_tokens),Number(config.max_output_tokens)).credits);
  if(cap>100000000)throw new GatewayError('pricing_unconfigured',503);
  return cap;
 }

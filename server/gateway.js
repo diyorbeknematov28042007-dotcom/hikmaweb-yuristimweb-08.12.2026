@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
-import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream,verifyOpenAIImageTokens,verifyGeminiPublicImageTokens,imageContextInstruction,chatCreditCap,geminiKey} from './providers.js';
+import {GatewayError,validMode,calculateCost,reservation,makePrompt,providerStream,verifyOpenAIImageTokens,verifyGeminiPublicImageTokens,imageContextInstruction,chatCreditCap,geminiKey,MINIMUM_SERVICE_CREDITS} from './providers.js';
 import {retrieveLiveLegalSources} from './live-legal-search.js';
 import {normalizeLiveSources} from './legal-source-policy.js';
 import {admit,feedback,release,retryDecision,admissionTokens} from './capacity.js';
@@ -32,7 +32,7 @@ export function formatStatus({balance,pro,modes}){
  return {balance:Number(balance),pro,attachmentLimits:{count:pro?10:3,bytes:pro?50*1024*1024:5*1024*1024,text:90000},modes:modes.map(m=>{
   const documents=publicAttachmentEnabled(m);
   const enabled=Boolean(m.enabled&&m.model&&(m.provider==='gemini'?geminiKey(m):process.env.OPENAI_API_KEY));
-  const creditCap=enabled&&m.mode==='chat'&&!m.free_preview?chatCreditCap(m):0;
+  const creditCap=enabled&&m.mode==='chat'?(m.free_preview?MINIMUM_SERVICE_CREDITS:chatCreditCap(m)):0;
   return {mode:m.mode,free_preview:m.free_preview===true,public_documents:documents,public_images:documents&&process.env.PUBLIC_IMAGE_PREVIEW_ENABLED==='true',enabled,credit_cap:creditCap};
  })};
 }
@@ -81,7 +81,7 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(!config.enabled||!config.model||!(config.provider==='gemini'?geminiKey(config):process.env.OPENAI_API_KEY))throw new GatewayError('provider_unconfigured',503);
  const publicChat=mode==='chat';
  const metered=publicChat&&config.free_preview!==true;
- const creditCap=metered?chatCreditCap(config):0;
+ const creditCap=publicChat?(metered?chatCreditCap(config):MINIMUM_SERVICE_CREDITS):0;
  const capacity=check(await a.from('ai_capacity').select('enabled').eq('provider',config.provider).single());
  if(!capacity.enabled)throw new GatewayError('capacity_unconfigured',503);
  if(mediaIds.length){if(!visionConfigured(config))throw new GatewayError('attachment_provider_disabled',503);await authorizeAttachmentPilot(a,user);}
@@ -118,10 +118,10 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  if(mediaIds.length)({reserve,tokens}=imageBudget(config,messages,prompt));
  else if(publicInput!==null){
   const input=publicInput+256,output=Number(config.max_output_tokens);
-  reserve=metered?Math.max(1,calculateCost(config,input,output).credits):0;
+  reserve=Math.max(MINIMUM_SERVICE_CREDITS,calculateCost(config,input,output).credits);
   if(reserve>creditCap)throw new GatewayError('pricing_unconfigured',503);
   tokens=input+output;
- }else{reserve=reservation(config,messages,prompt);tokens=admissionTokens(config,messages,prompt)}
+ }else{reserve=publicChat?MINIMUM_SERVICE_CREDITS:reservation(config,messages,prompt);tokens=admissionTokens(config,messages,prompt)}
  let imageMessage=null;
  thread=check(await a.rpc(durable?'stage515_begin':'stage2_begin',{...(durable?{p_durable:true}:{}),p_user:user,p_request:requestId,p_thread:thread,p_mode:mode,p_platform:platform,p_provider:config.provider,p_model:config.model,p_reserve:reserve,p_text:text,p_regenerate:regenerate}));
  const started=Date.now();let output='',usage=null,terminal=false,cancelled=false,settled=false;
@@ -129,10 +129,14 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
  const abort=()=>{cancelled=true;controller.abort()};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
  const timer=setTimeout(()=>controller.abort(),110000);
  const unwatch=watchCancellation(a,user,requestId,abort);
+ function chargedCredits(state,cost){
+  const credits=cost?.credits??0;
+  return publicChat&&state==='completed'?Math.max(MINIMUM_SERVICE_CREDITS,credits):credits;
+ }
  async function finish(state,err=null){
   const cost=usage?calculateCost(config,usage.input,usage.output,usage.cached||0):null;
   if(usage)check(await a.from('ai_requests').update({cached_input_tokens:usage.cached||0}).eq('id',requestId).eq('user_id',user));
-  const charge=check(await a.rpc('stage2_finish',{p_user:user,p_request:requestId,p_status:state,p_actual:cost?.credits??0,p_input:usage?.input??null,p_output:usage?.output??null,p_usd:cost?.usd??null,p_latency:Date.now()-started,p_text:output,p_error:err}));
+  const charge=check(await a.rpc('stage2_finish',{p_user:user,p_request:requestId,p_status:state,p_actual:chargedCredits(state,cost),p_input:usage?.input??null,p_output:usage?.output??null,p_usd:cost?.usd??null,p_latency:Date.now()-started,p_text:output,p_error:err}));
   settled=true;return {request_id:requestId,conversation_id:thread,status:state,charged:Number(charge),balance:Number(check(await a.rpc('stage2_balance',{p_user:user})))};
  }
  try{
@@ -178,7 +182,7 @@ export async function runGeneration(a,user,body,platform,emit,signal,{durable=fa
   if(controller.signal.aborted)throw new GatewayError('cancelled');
   if(sources.length){const labels={uz:'Mavzuga oid tekshirilgan ma’lumotnomalar (javobni mustaqil tekshiring)',ru:'Проверенные материалы по теме (проверьте выводы самостоятельно)',en:'Verified reference material on this topic (verify the conclusions independently)'};const tail='\n\n'+(labels[body.lang]||labels.uz)+':\n'+sources.map(s=>'- '+s.title+' — '+s.article+' — '+s.official_url+' (verified '+s.verified_at.slice(0,10)+')').join('\n');output+=tail;emit({type:'delta',text:tail})}
   const cost=calculateCost(config,usage.input,usage.output,usage.cached||0);
-  const done=await finish('completed',cost.credits>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
+  const done=await finish('completed',chargedCredits('completed',cost)>reserve?'cost_above_reserve':null);emit({type:'done',...done});return {...done,text:output};
  }catch(e){
   if(e.code==='cancelled')cancelled=true;
   const err=cancelled?'cancelled':e.code||'provider_failed';

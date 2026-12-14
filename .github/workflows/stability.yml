@@ -60,5 +60,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/schema/008_stage02_pricing_snapshot.sql
           psql -v ON_ERROR_STOP=1 -f supabase/schema/023_global_budget.sql
           psql -v ON_ERROR_STOP=1 -f docs/live-voice-notice.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215010000_live_voice_credits.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214202641_live_voice_credits.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/live_voice_credits.sql
