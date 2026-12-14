@@ -15,8 +15,9 @@ const server=createServer(async(req,res)=>{try{
  }catch{res.statusCode=404;res.end()}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,...(process.env.BROWSER_EXECUTABLE_PATH?{executablePath:process.env.BROWSER_EXECUTABLE_PATH}:{})});
+const browser=await chromium.launch({headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'],...(process.env.BROWSER_EXECUTABLE_PATH?{executablePath:process.env.BROWSER_EXECUTABLE_PATH}:{})});
 const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage();
+await context.grantPermissions(['microphone']);
 const failures=[];page.on('pageerror',e=>failures.push(e.message));
 function pdf(objects){
  const parts=[Buffer.from('%PDF-1.4\n')],offsets=[0];let length=parts[0].length;
@@ -67,6 +68,25 @@ try{
  await page.locator('.chat-chip').waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
  await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachment_consent,true);
+ const live=await page.evaluate(async()=>{
+  const {createLiveSession}=await import('/live-voice.js'),states=[],calls=[],seconds=[],texts=[];
+  const OriginalSocket=window.WebSocket,OriginalContext=window.AudioContext,originalCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),contexts=[],streams=[];let audio=0;
+  window.AudioContext=class extends OriginalContext{constructor(...args){super(...args);contexts.push(this)}};
+  navigator.mediaDevices.getUserMedia=async constraints=>{const stream=await originalCapture(constraints);streams.push(stream);return stream};
+  const pcm=btoa(String.fromCharCode(...new Uint8Array(4800)));
+  window.WebSocket=class{static OPEN=1;constructor(){this.readyState=1;this.bufferedAmount=0;setTimeout(()=>this.onopen?.(),0)}send(raw){const x=JSON.parse(raw);if(x.setup)setTimeout(()=>this.onmessage?.({data:JSON.stringify({setupComplete:{}})}),20);if(x.realtimeInput?.audio&&++audio===1)this.onmessage?.({data:JSON.stringify({serverContent:{inputTranscription:{text:'Synthetic input'},outputTranscription:{text:'Synthetic reply'},modelTurn:{parts:[{inlineData:{data:pcm,mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}})})}close(){this.readyState=3}};
+  const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,30))}throw Error('fake live pipeline timed out')};
+  const api=async(action,b)=>{calls.push({action,state:b.state});if(action==='live_token')return {session_id:b.session_id,token:'auth_tokens/synthetic-live-token',model:'gemini-3.8-live',seconds:120,expires_at:new Date(Date.now()+120000).toISOString(),setup:{model:'models/gemini-3.8-live',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'Synthetic public test.'}]}}};return {updated:true}};
+  let session;
+  try{
+   session=createLiveSession({api,lang:'uz',onState:x=>states.push(x),onSeconds:x=>seconds.push({value:x,active:calls.some(c=>c.state==='active')}),onTranscript:(role,text)=>texts.push({role,text})});
+   await session.start();await wait(()=>texts.length===2);
+   const muted=session.toggleMute();if(!muted||streams[0].getAudioTracks()[0].enabled)throw Error('mute did not disable captured track');
+   session.toggleMute();session.close();await wait(()=>contexts.every(c=>c.state==='closed'));
+   return {states,audio,calls,seconds,stopped:streams.every(s=>s.getTracks().every(t=>t.readyState==='ended'))};
+  }finally{session?.close();window.WebSocket=OriginalSocket;window.AudioContext=OriginalContext;navigator.mediaDevices.getUserMedia=originalCapture}
+ });
+ assert.ok(live.audio>0);assert.ok(live.states.includes('speaking'));assert.ok(live.states.includes('muted'));assert.ok(live.stopped);assert.ok(live.seconds.length&&live.seconds.every(x=>x.active));assert.ok(live.calls.some(x=>x.state==='closed'));
  assert.deepEqual(failures,[]);
- console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,provider:'MOCKED - no real provider claim'}));
+ console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}
