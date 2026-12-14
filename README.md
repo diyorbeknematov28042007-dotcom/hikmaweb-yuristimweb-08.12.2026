@@ -1,11 +1,15 @@
 # Yuristim — yagona huquqiy ekotizim
 
 **Asosiy texnik qo‘llanma va loyiha holati**  
-Yangilangan: **2026-12-13, Asia/Tashkent** · Stage 05 **OPEN** · Repository: [hikmaweb-yuristimweb-08.12.2026](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026)
+Yangilangan: **2026-12-14, Asia/Tashkent** · Stage 05 **OPEN** · Repository: [hikmaweb-yuristimweb-08.12.2026](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026)
 
-[Yuristim Website](https://yuristimweb.vercel.app) · Telegram Mini App · Telegram Bot
+[Yuristim Website](https://yuristimweb.hikmaweb.uz) · Telegram Mini App · Telegram Bot
 
 Bu README yangi dasturchi yoki yangi AI chat uchun birinchi o‘qiladigan hujjatdir. U amaldagi kod, infratuzilma, ishga tushirish, xavfsizlik, sinov, Owner qarorlari va qolgan vazifalarni bir joyga jamlaydi. Tarixiy ma'lumotlar [Stage 01–05 arxivi](docs/stage01-05-history.md) da saqlangan. README va tarixiy hujjat ziddiyatida eng yangi Owner qarori, amaldagi kod va tekshirilgan real holat ustuvor. README ishga tushirish uchun qo‘llanma, lekin platforma production-ready ekanligi haqidagi sertifikat emas.
+
+Eng yangi [14.12.2026 audit va release dalillari](docs/AUDIT-2026-12-14.md): Muloqot biriktirmalari haqiqiy token hisobidan tekshiriladi; Live Voice idempotent sessiya leaselaridan foydalanadi. Jismoniy iPhone/Mini App sinovi alohida qoladi. Pullik Ish rejimi o‘chiq.
+
+Bot CLI alohida `bot/package.json` va lockfileda mahkamlangan: `npm --prefix bot ci --ignore-scripts`, `npm --prefix bot run check`; production uchun `npm --prefix bot run deploy`, secretsiz branch preview uchun `npm --prefix bot run preview`. Preview production kalitlari va bazasini meros olmaydi; maxsus test resurslarisiz webhook 503 qaytaradi.
 
 ## 1. Mahsulot va maqsad
 
@@ -77,7 +81,7 @@ flowchart TD
   J --> A
 ```
 
-**Muhim:** Supabase ma'lumotlar va autentifikatsiya backendidir, server-side adapter va AI gateway Vercel da joylashadi. Hozir alohida Supabase Edge Functions, R2/D1, Vectorize yoki mustaqil bot database ishlatilishi tasdiqlanmagan; ularni eski loyiha arxitekturasi bilan aralashtirmang. PostgreSQL jadvallari navbat va ledger vazifasini bajaradi; bu Cloudflare Queues emas.
+**Muhim:** Supabase ma'lumotlar va autentifikatsiya backendidir, server-side adapter va AI gateway Vercel da joylashadi. Cloudflare Worker’da BOT_PREFS (D1) va BOT_WAKEUP (Queues) bindinglari tekshirildi. Asosiy hisob, navbat va ledger Supabase PostgreSQL’da; D1 bot afzalliklari, Queue esa wakeup transporti uchun. R2, Vectorize yoki alohida Supabase Edge Functions ushbu auditda tasdiqlanmadi.
 
 ## 4. Repository navigatsiyasi
 
