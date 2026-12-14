@@ -24,6 +24,31 @@ test('search terms are controlled public labels; case facts and file content are
  assert.equal(publicSearchPlan('JK 97-1-modda').article,null);
  assert.equal(publicSearchPlan('2020 yilda JPK 121-modda').historical,true);
 });
+test('single Russian and English references resolve to the same official article as Uzbek',async()=>{
+ for(const question of ['статья 121 уголовно-процессуального кодекса','ст. 121 УПК','Article 121 of the Criminal Procedure Code']){
+  const sources=await retrieveLiveLegalSources({question},{fetcher:async url=>{
+   assert.equal(url,'https://lex.uz/uz/docs/-111460');
+   return htmlResponse(jpk);
+  }});
+  assert.equal(sources[0]?.article,'121-modda');
+ }
+});
+test('compound, multiple and historical references do not resolve to a substitute article',async()=>{
+ for(const question of ['JPK 121–1-modda','JPK 121 va 122-modda','статьи 121 и 122 УПК','Articles 121 and 122 of the Criminal Procedure Code','статья 121 УПК в предыдущей редакции']){
+  assert.equal(publicSearchPlan(question).article,null,question);
+  let calls=0;
+  assert.deepEqual(await retrieveLiveLegalSources({question},{fetcher:async()=>{calls++;return htmlResponse(jpk)}}),[]);
+  assert.equal(calls,0);
+ }
+});
+test('Lex document boundaries exclude navigation and let the last real article be extracted',()=>{
+ const html='<nav><div>21-modda. Navigation</div></nav><div id="divCont"><h1>Test law</h1>'+
+  '<div class="CLAUSE_DEFAULT lx_elem"><div class="lx_elem2"><div class="lx_elem3">Toolbar text</div></div>'+
+  '<div>21-modda. Example</div></div><p>'+paragraph+'</p><div class="PUBLICATION_ORIGIN">Publication metadata</div></div>';
+ const evidence=extractLiveEvidence(html,{title:'Test law',article:'21',question:'21-modda'});
+ assert.equal(evidence?.excerpt,'21-modda. Example\n'+paragraph);
+ assert.equal(extractLiveEvidence(html.replace('PUBLICATION_ORIGIN','unknown'),{title:'Test law',article:'21',question:'21-modda'}),null);
+});
 test('discovery rejects foreign hosts, amendments and irrelevant links',()=>{
  const a=findLexDocuments('<a href="https://lex.uz.evil.test/docs/-123456">Fuqarolik kodeksi</a><a href="/docs/-123457">Fuqarolik kodeksiga o‘zgartirish va qo‘shimchalar kiritish</a><a href="/docs/-123458">Other act</a><a href="/docs/-123459">Fuqarolik kodeksi</a>','Fuqarolik kodeksi');
  assert.deepEqual(a.map(x=>x.url),['https://lex.uz/uz/docs/-123459']);

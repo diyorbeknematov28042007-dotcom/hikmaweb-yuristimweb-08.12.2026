@@ -30,6 +30,7 @@ const textPdf=pdf(['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3
 const docx=await Packer.toBuffer(new Document({sections:[{children:Array.from({length:100},()=>new Paragraph(line))}]}));
 const status={balance:2000,attachmentLimits:{count:3,bytes:5242880,text:90000},modes:[{mode:'chat',enabled:true,free_preview:true,public_documents:true,public_images:true},{mode:'work',enabled:false}]};
 let request=null;
+let heldGeneration=null,cancelledRequest=null;
 await page.route('**/api/chat',async route=>{
  const b=route.request().postDataJSON();let data={};
  if(b.action==='bootstrap')data={profile:{display_name:'Synthetic test',username:'synthetic_test'},status,conversations:[]};
@@ -37,7 +38,12 @@ await page.route('**/api/chat',async route=>{
  else if(b.action==='notice_status'||b.action==='notice_ack')data={version:'free_ai_notice_v2',acknowledged:true};
  else if(b.action==='live_capability')data={enabled:false};
  else if(b.action==='list')data={conversations:[]};
- else if(b.action==='generate'){request=b;return route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start',conversation_id:'11111111-1111-4111-8111-111111111111'})+'\n\ndata: '+JSON.stringify({type:'delta',text:'Synthetic response.'})+'\n\ndata: '+JSON.stringify({type:'done',status:'completed',balance:2000})+'\n\n'})}
+ else if(b.action==='cancel'){cancelledRequest=b.request_id;data={cancelled:false}}
+ else if(b.action==='generate'){
+  request=b;
+  if(heldGeneration){await heldGeneration;return route.abort().catch(()=>{})}
+  return route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start',conversation_id:'11111111-1111-4111-8111-111111111111'})+'\n\ndata: '+JSON.stringify({type:'delta',text:'Synthetic response.'})+'\n\ndata: '+JSON.stringify({type:'done',status:'completed',balance:2000})+'\n\n'})
+ }
  await route.fulfill({json:data});
 });
 try{
@@ -71,6 +77,21 @@ try{
  await page.locator('.chat-chip').nth(1).waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
  await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
+ let releaseGeneration;
+ heldGeneration=new Promise(resolve=>{releaseGeneration=resolve});
+ try{
+  const draft='Synthetic question to cancel before the server starts.';
+  const composer=page.locator('.chat-input');
+  await composer.fill(draft);
+  const pendingRequest=page.waitForRequest(r=>r.url().endsWith('/api/chat')&&r.postDataJSON()?.action==='generate');
+  await page.getByRole('button',{name:'Yuborish',exact:true}).click();
+  const pending=await pendingRequest;
+  const cancellation=page.waitForResponse(r=>r.url().endsWith('/api/chat')&&r.request().postDataJSON()?.action==='cancel');
+  await page.getByRole('button',{name:'To‘xtatish',exact:true}).click();
+  await cancellation;
+  await page.waitForFunction(value=>document.querySelector('.chat-input')?.value===value,draft,{timeout:3000});
+  assert.equal(cancelledRequest,pending.postDataJSON().request_id);
+ }finally{releaseGeneration();heldGeneration=null}
  const phoneImages=await page.evaluate(async()=>{
   const c=document.createElement('canvas');c.width=4032;c.height=3024;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#00865f');g.addColorStop(1,'#ffffff');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
   return ['image/jpeg','image/png','image/webp'].map(type=>({type,data:c.toDataURL(type,.85).split(',')[1]}));

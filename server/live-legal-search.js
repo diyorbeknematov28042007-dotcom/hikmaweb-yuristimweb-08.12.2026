@@ -1,4 +1,4 @@
-import {resolveArticle} from './live-article.js';
+import {parseArticleReference,resolveArticle} from './live-article.js';
 
 // Public search vocabulary and document addresses, NOT legislation text or a local corpus.
 // Never forward a user's raw case description, uploaded documents, or arbitrary search terms.
@@ -42,14 +42,12 @@ function lexUrl(raw,base='https://lex.uz'){
 export function publicSearchPlan(question){
  if(typeof question!=='string'||question.length>100000)return {direct:[],titles:[],article:null,explicit:false};
  const q=question.split(/\[FILE:/i,1)[0];
- const nums=[...q.matchAll(/(?<![\d-])(\d{1,4})\s*[- ]?\s*modda\w*|\bстать[яиюе]\s+(\d{1,4})\b|\barticle\s+(\d{1,4})\b/giu)];
- const article=nums.length===1?(nums[0][1]||nums[0][2]||nums[0][3]):null;
- const historical=/\b(?:19|20)\d{2}\b|oldingi tahrir|avvalgi tahrir/iu.test(q);const compound=/\d{1,4}\s*[-^]\s*\d{1,3}\s*[- ]?\s*modda/iu.test(q);
+ const reference=parseArticleReference(q);
  const fixed=resolveArticle(q);
  const direct=[...new Set((q.match(/https:\/\/(?:www\.)?lex\.uz\/(?:[a-z]{2}\/)?(?:docs|acts)\/-?\d{3,12}(?![\w/?#-])/gi)||[]).map(x=>lexUrl(x)).filter(Boolean))].slice(0,2);
  const titles=[...new Set(topics.filter(([re])=>re.test(q)).map(([,title])=>title))].slice(0,2);
  if(fixed)direct.unshift('https://lex.uz/uz/docs/-'+fixed.id);
- return {direct:[...new Set(direct)].slice(0,2),titles:fixed?[fixed.title]:titles,article:historical||compound?null:article,explicit:nums.length>0||compound,historical,fixed};
+ return {direct:[...new Set(direct)].slice(0,2),titles:fixed?[fixed.title]:titles,...reference,fixed};
 }
 async function readHtml(url,fetcher,signal,maxBytes,allowSearch=false){
  let current=url;
@@ -92,7 +90,20 @@ function capParagraphs(text,limit=3500){
  return {excerpt:out+'\n[Excerpt only — remaining text not included.]',partial:true};
 }
 export function extractLiveEvidence(html,{title,article,question}){
- const plain=lines(html),joined=norm(plain.join(' '));
+ // The Lex.uz document container excludes the navigation and table of contents.
+ // A publication block after the final clause marks a known end to the legal text.
+ const documentStart=/<div\b[^>]*\bid=['"]divCont['"][^>]*>/i.exec(html);
+ let document=documentStart?html.slice(documentStart.index+documentStart[0].length):html;
+ let hasPublicationBoundary=false;
+ if(documentStart){
+  const publication=document.lastIndexOf('<div class="PUBLICATION_ORIGIN"');
+  if(publication>0&&document.lastIndexOf('<div class="CLAUSE_')<publication){
+   document=document.slice(0,publication);
+   hasPublicationBoundary=true;
+  }
+  document=document.replace(/<div class="lx_elem2">\s*<div class="lx_elem3">[\s\S]*?<\/div>\s*<\/div>/gi,'');
+ }
+ const plain=lines(document),joined=norm(plain.join(' '));
  if(title&&!joined.includes(norm(title)))return null;
  // Explicit repeal notices are not evidence of current law.
  if(plain.slice(0,30).some(x=>/^(hujjat\s+)?o.z kuchini yo.qotgan|утратил силу|document is no longer in force/iu.test(x)))return null;
@@ -100,7 +111,7 @@ export function extractLiveEvidence(html,{title,article,question}){
  for(let i=0;i<plain.length;i++){
   const m=plain[i].match(heading);if(!m)continue;
   let j=i+1;while(j<plain.length&&!heading.test(plain[j]))j++;
-  if(j===plain.length)continue;
+  if(j===plain.length&&!hasPublicationBoundary)continue;
   const body=plain.slice(i+1,j).filter(l=>!/^oldingi tahrirga qarang\.?$/iu.test(l)&&!/^lexuz sharhi$/iu.test(l)&&!/^(\(|\[)\d{1,4}[-\s]modda\b/iu.test(l));
   if(body.join(' ').length<60||!body.some(l=>l.length>=45))continue;
   const id=plain[i].match(/^(\d{1,4})\s*[-–—]?\s*modda(?:[.:\s]|$)/iu)?.[1];

@@ -382,7 +382,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    if(disposed)return;
    if(['queued','duplicate'].includes(d.state)){queueDraft=null;textarea.value='';textarea.style.height='auto';cache.invalidate();report('queueAccepted');menu?.refresh()}
    else{queueDraft=null;report(d.state==='busy'?'queueBusy':d.state==='full'?'queueFull':'queueUnavailable')}
-  }catch(e){if(!disposed)report(e.message==='free_preview_private'?'free_preview_private':'queueUnknown')}
+  }catch(e){if(!disposed)report(['free_preview_private','free_preview_notice'].includes(e.message)?e.message:'queueUnknown')}
   finally{busy=false;if(!disposed)syncControls()}
  }
  async function sendQuestion(regenerate){
@@ -396,16 +396,24 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const publicPayload=publicFiles.map(f=>f.publicImage?{kind:'image',data:f.publicImage}:{kind:'text',text:f.text});
   const mediaIds=regenerate?[]:files.filter(f=>f.attachmentId).map(f=>f.attachmentId),textFiles=mode==='work'?files.filter(f=>!f.attachmentId):[];if(mediaIds.length&&(!analysisCapability||mode!=='work')){report('provider_unconfigured');return}if(!regenerate&&textFiles.length){text+='\n\n'+textFiles.map(f=>'[FILE: '+f.name+']\n'+f.text+'\n[/FILE]').join('\n\n')}
   if(!regenerate&&(!text||text.length>(mode==='work'?100000:12000))){report('context_too_long');return}
-  const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();active={id,controller};busy=true;stopRequested=false;report('');
+  const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();
+  const request={id,controller,started:false};active=request;busy=true;stopRequested=false;report('');
   if(!regenerate){rows.push({role:'user',content:text+(publicFiles.length?'\n[YURISTIM_PUBLIC_ATTACHMENT: '+publicFiles.length+'; original material is not retained in chat history]':'')+(mediaIds.length?'\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]':''),mode});textarea.value='';textarea.style.height='auto';files=[];renderFiles()}
-  const answer={role:'assistant',content:'',mode,pending:true};rows.push(answer);renderRows();syncControls();let started=false,done=false;
+  const answer={role:'assistant',content:'',mode,pending:true};rows.push(answer);renderRows();syncControls();let done=false;
   const deadline=setTimeout(()=>controller.abort(),135000);
-  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:free,...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
+  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:free,...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){request.started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
    if(!done&&!disposed)throw Error('failed');
-  }catch(e){if(!disposed){if(!started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}if(started&&publicFiles.length&&!answer.content&&!stopRequested){files=oldFiles;textarea.value=oldText;renderFiles()}report(e.name==='AbortError'?'cancelled':e.message)}}
+  }catch(e){if(!disposed){if(!request.started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}if(request.started&&publicFiles.length&&!answer.content&&!stopRequested){files=oldFiles;textarea.value=oldText;renderFiles()}report(e.name==='AbortError'?'cancelled':e.message)}}
   finally{answer.pending=false;if(!answer.content)rows=rows.filter(row=>row!==answer);cache.invalidate();clearTimeout(deadline);active=null;busy=false;stopRequested=false;if(!disposed){renderRows();syncControls();refreshStatus();menu?.refresh()}}
  }
- async function stop(){if(!active||stopRequested)return;stopRequested=true;syncControls();try{await api('cancel',{request_id:active.id})}catch{active?.controller.abort()}}
+ async function stop(){
+   if(!active||stopRequested)return;
+   const request=active;
+   stopRequested=true;syncControls();
+   const cancel=api('cancel',{request_id:request.id});
+   if(!request.started)request.controller.abort();
+   try{await cancel}catch{request.controller.abort()}
+  }
  send.onclick=()=>busy?stop():sendQuestion(false);
  try{applyTheme(localStorage.getItem('yuristim.theme')||'system')}catch{applyTheme('system')}
  let syncFlight=false;
