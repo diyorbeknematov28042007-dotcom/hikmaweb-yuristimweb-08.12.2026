@@ -371,3 +371,12 @@ Sintetik testlar: 24 parallel create, 32 parallel claim PostgreSQL CI; 34 accoun
 
 **Yuristim — bitta hisob, uchta platforma, ishonchli rasmiy manbalar.**
 
+
+### Muloqot va Live Voice kredit hisobi
+
+Ikkala oqim mavjud hamyondan foydalanadi. Foydalanuvchi yuborishdan oldin yuqori chegarani tasdiqlaydi. Server band qilingan summaning ishlatilmagan qismini qaytaradi. Formula tasdiqlangan provayder narxi, USD/UZS kursi va mavjud ×4 koeffitsiyentiga asoslanadi.
+
+- Muloqot uchun `CHAT_CREDIT_BILLING_ENABLED`, `GEMINI_PAID_PROJECT_VERIFIED` va alohida `GEMINI_PAID_API_KEY` talab qilinadi. `ai_modes` dagi `chat` narxlari va global USD budjeti tasdiqlangandan keyin `free_preview` o‘chiriladi. Server shu rejimda matn va biriktirma tokenlarini hisoblab, mavjud kredit rezervi va settlement funksiyalaridan foydalanadi. Telegram bot kredit tasdig‘i uchun Mini App’ni taklif qiladi. Kreditli so‘rov darhol ijro yo‘lidan yuboriladi.
+- Live Voice uchun `20261215010000_live_voice_credits.sql` migratsiyasini avval sinov bazasiga qo‘llang. Narx qatori o‘chiq holatda yaratiladi. Voice krediti faol bo‘lganda Cloudflare Worker audio oqimini Google’ga uzatadi va faqat Google qaytargan to‘liq turn sarfini hisobga oladi. Audio yoki transkripsiya bazaga yozilmaydi. Tasdiqlanmagan sarf uchun kredit yechilmaydi. Uzilgan sessiya rezervi rejalashtirilgan vazifa orqali yakunlanadi.
+- `LIVE_VOICE_RELAY_URL` aniq Worker domeni va `/live/` yo‘li bilan beriladi. `LIVE_VOICE_RELAY_SECRET` ikkala serverda bir xil bo‘ladi. Worker’da alohida `GEMINI_PAID_LIVE_API_KEY` va `GEMINI_PAID_LIVE_PROJECT_VERIFIED` kerak. Sinov frontendi boshqa domen bo‘lsa, aniq `LIVE_VOICE_CLIENT_ORIGIN` belgilanadi. CSP majburiy qo‘llansa, `connect-src` ga aynan shu Worker domeni qo‘shiladi.
+- Live tarifini yoqishdan oldin tanlangan model uchun matn, audio, cache va chiqish narxlarini tasdiqlang. Izolyatsiyalangan hisobda Google qaytargan modality tokenlari to‘liq ekanini, har turn uchun bir marta qayd etilishini va provider hisobi bilan mosligini tekshiring. Provider sarfini sessiya chegarasi va loyiha budjeti bilan sinang. `LIVE_VOICE_METERED_ENABLED` o‘chirilsa, mavjud bepul pilot yo‘li ishlatiladi va qolgan rezervlar yakunlanadi.

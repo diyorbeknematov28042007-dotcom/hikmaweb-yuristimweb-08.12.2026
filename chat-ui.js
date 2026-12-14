@@ -44,7 +44,18 @@ for(const [language,extra] of Object.entries({
  ru:{attachment_source_limit:'Исходное изображение должно быть не больше 20 МБ.',attachment_pixel_limit:'Изображение больше 16 Мп. Уменьшите его.',attachment_decode:'Не удалось прочитать изображение. Выберите другую копию.',attachment_encode:'Не удалось сжать изображение до безопасного размера. Уменьшите его.'},
  en:{attachment_source_limit:'The source photo must be at most 20 MB for local preparation.',attachment_pixel_limit:'Image exceeds 16 megapixels. Resize it and try again.',attachment_decode:'Could not decode this image. Choose another copy.',attachment_encode:'Could not compress this image to a safe size. Resize it and try again.'}
 }))Object.assign(W[language],extra);
-for(const [language,message] of Object.entries({uz:' Hozirgi bepul sinovda Muloqot va jonli ovoz uchun 0 kredit olinadi.',ru:' В текущем бесплатном тесте общение и голосовой диалог стоят 0 кредитов.',en:' Conversation and Live Voice currently cost 0 credits during this free preview.'}))W[language].freeNotice+=message;
+const creditQuote={
+ uz:n=>`Ko‘pi bilan ${n} kredit band qilinadi. Ishlatilmagan qismi qaytariladi.`,
+ ru:n=>`Будет зарезервировано до ${n} кредитов. Неиспользованные кредиты вернутся на баланс.`,
+ en:n=>`Up to ${n} credits will be reserved. Unused credits will return to your balance.`
+};
+const meteredVoiceNotice={
+ uz:'Ovoz Yuristim orqali Google Gemini’ga uzatiladi. Audio va transkripsiya tarixga saqlanmaydi. Shaxsiy yoki maxfiy ma’lumot aytmang.',
+ ru:'Аудио передаётся в Google Gemini через Yuristim. Аудио и расшифровка не сохраняются в истории. Не сообщайте личные или конфиденциальные данные.',
+ en:'Audio is relayed to Google Gemini through Yuristim. Audio and transcripts are not saved in history. Do not share personal or confidential information.'
+};
+const creditChange={uz:'Kredit miqdori o‘zgardi. Qayta tasdiqlang.',ru:'Лимит кредитов изменился. Подтвердите снова.',en:'The credit limit changed. Confirm again.'};
+for(const lang of Object.keys(creditChange))W[lang].credit_confirmation_required=creditChange[lang];
 const fence=String.fromCharCode(96).repeat(3);
 export function renderAnswer(node,text){
  node.replaceChildren();const lines=normalize(text).split('\n');let i=0;
@@ -60,7 +71,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  let lang=W[initialLang]?initialLang:'uz',mode='chat',conversation=null,rows=[],status=null,files=[],busy=false,disposed=false,active=null,recognition=null,speaking=false,stopRequested=false,epoch=0,service='ai',archivedThread=false,menu=null,disposeCampus=null,disposeProfile=null,loadingThread=false,olderAvailable=false,olderLoading=false;
  const cache=createReadCache();let bootFlight=null,profileIdentity=null;
  const t=k=>W[lang][k]||W.uz[k]||W[lang].failed;
- const noticeVersion='free_ai_notice_v2';let noticeChecking=false;
+ const noticeVersion='free_ai_notice_v2';let noticeChecking=false,liveCreditCap=0;
  const noticeWords={
   uz:{title:'Muhim ma’lumot',copy:'Yuristim AI xato qilishi mumkin. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google bepul xizmatidagi so‘rov va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin.',ok:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',error:'Tasdiqni saqlab bo‘lmadi. Qayta urinib ko‘ring.'},
   ru:{title:'Важная информация',copy:'Yuristim AI может ошибаться. Не отправляйте личные или конфиденциальные данные. Google может использовать запросы и ответы бесплатного сервиса для его улучшения.',ok:'Понятно',details:'Подробнее',cancel:'Отмена',error:'Не удалось сохранить подтверждение. Повторите попытку.'},
@@ -133,16 +144,17 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(disposed||mode!=='chat')return Promise.resolve(false);
   if(liveFlight)return liveFlight;
   if(!force&&Date.now()-liveCheckedAt<30000)return Promise.resolve(liveAllowed);
-  liveFlight=rawApi('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;liveNoticeKnown=liveAllowed&&r.version===liveNoticeVersion&&typeof r.acknowledged==='boolean';liveAcknowledged=liveNoticeKnown&&r.acknowledged===true;liveCheckedAt=Date.now();return liveAllowed&&liveNoticeKnown}).catch(()=>{liveAllowed=false;liveNoticeKnown=false;liveAcknowledged=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
+  liveFlight=rawApi('live_capability').then(r=>{if(disposed)return false;liveAllowed=r.enabled===true;liveCreditCap=Number.isSafeInteger(r.credit_cap)&&r.credit_cap>0?r.credit_cap:0;liveNoticeKnown=liveAllowed&&r.version===liveNoticeVersion&&typeof r.acknowledged==='boolean';liveAcknowledged=liveNoticeKnown&&r.acknowledged===true;liveCheckedAt=Date.now();return liveAllowed&&liveNoticeKnown}).catch(()=>{liveAllowed=false;liveNoticeKnown=false;liveAcknowledged=false;return false}).finally(()=>{liveFlight=null});return liveFlight;
  }
  async function openLiveVoice(){
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   if(!supportedLive()){report('unsupported');return}
-  const l={...liveLabels[lang],...voiceUI[lang],...voiceFailureLabels[lang]},w=liveNoticeWords[lang]||liveNoticeWords.uz;
+  const l={...liveLabels[lang],...voiceUI[lang],...voiceFailureLabels[lang],insufficient_credits:t('insufficient_credits'),credit_confirmation_required:t('credit_confirmation_required')},w=liveNoticeWords[lang]||liveNoticeWords.uz;
   // Do not await a network request on the usual path: iOS needs the user's tap to resume audio.
   const instant=liveAllowed&&liveNoticeKnown&&Date.now()-liveCheckedAt<300000;
   if(!instant&&!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
+  const creditCap=liveCreditCap;
   stopAttachment();textarea.blur();recognition?.abort();if('speechSynthesis'in window)speechSynthesis.cancel();
   liveDialog.replaceChildren();liveDialog.setAttribute('aria-labelledby','live-owl-title');
   const head=el('div','live-owl-header'),title=el('h2','',l.brand);title.id='live-owl-title';head.append(title);
@@ -153,10 +165,11 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const transcript=el('div','live-owl-transcript');transcript.hidden=true;let lines=[],captionOn=false,session=null,ended=false;
   const footer=el('div','live-owl-footer'),start=textBtn(w.start,()=>begin(false),'chat-option chat-primary live-owl-start'),bar=el('div','live-owl-buttons');start.hidden=true;
   const consent=el('div','live-owl-consent'),consentCard=el('div','live-owl-consent-card');consent.hidden=true;consentCard.setAttribute('role','group');consentCard.setAttribute('aria-labelledby','live-consent-title');
+  const voiceQuote=creditCap?creditQuote[lang](creditCap):'';
   const noticeTitle=el('h3','',w.heading);noticeTitle.id='live-consent-title';
   const details=el('a','notice-detail',w.details);details.href='/ommaviyofferta';details.target='_blank';details.rel='noopener noreferrer';
   const accept=textBtn(w.accept,()=>begin(true),'chat-option chat-primary'),cancel=textBtn(w.cancel,end,'chat-option');
-  const consentError=el('p','notice-error');consentError.setAttribute('role','alert');const consentActions=el('div','notice-actions');consentActions.append(cancel,accept);consentCard.append(noticeTitle,el('p','',w.copy),details,consentError,consentActions);consent.append(consentCard);
+  const consentError=el('p','notice-error');consentError.setAttribute('role','alert');const consentActions=el('div','notice-actions');consentActions.append(cancel,accept);consentCard.append(noticeTitle,el('p','',creditCap?meteredVoiceNotice[lang]:w.copy));if(voiceQuote)consentCard.append(el('p','',voiceQuote));consentCard.append(details,consentError,consentActions);consent.append(consentCard);
   function control(path,label,fn,cls=''){return iconBtn(path,label,fn,'live-owl-button '+cls)}
   const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.setAttribute('aria-pressed',String(off));mute.setAttribute('aria-label',off?l.unmute:l.mute);mute.title=off?l.unmute:l.mute});
   const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
@@ -168,9 +181,10 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   function updateState(k){
    if(ended)return;state.textContent=l[k]||l.error;orb.dataset.state=k;
    mute.disabled=!['listening','thinking','speaking','muted'].includes(k);
-   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity','disconnected','microphoneEnded'].includes(k)){
+   if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity','disconnected','microphoneEnded','insufficient_credits','credit_confirmation_required'].includes(k)){
     session=null;liveSession=null;seconds.hidden=true;mute.disabled=true;mute.setAttribute('aria-pressed','false');mute.innerHTML=svg('voiceMic');mute.setAttribute('aria-label',l.mute);mute.title=l.mute;orb.style.setProperty('--voice-level','0');
     if(k==='consent'){showConsent();consentError.textContent=l.unavailable;return}
+    if(creditCap){cache.invalidate();refreshStatus();if(k==='credit_confirmation_required'){liveCheckedAt=0;start.hidden=true;return}}
     start.hidden=false;start.disabled=false;start.textContent=l.retry;
    }
   }
@@ -181,13 +195,14 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    const ack=acknowledge?rawApi('live_notice_ack',{version:liveNoticeVersion,confirm:true}).then(r=>{if(r.version!==liveNoticeVersion||r.acknowledged!==true)throw Error('live_consent_required');liveAcknowledged=true;return true}).catch(()=>false):Promise.resolve(true);
    consentError.textContent='';consent.hidden=true;bar.hidden=false;start.disabled=true;start.hidden=true;lines=[];transcript.replaceChildren();seconds.hidden=true;
    const voiceApi=async(action,body,signal)=>{if(!await ack)throw Error('live_consent_required');return rawApi(action,body,signal)};
-   session=createLiveSession({api:voiceApi,lang,onState:updateState,onLevel:n=>{if(!ended)orb.style.setProperty('--voice-level',String(n))},onSeconds:n=>{seconds.hidden=false;seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{if(ended)return;const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>{const p=el('p','');p.append(el('strong','',row.role==='user'?l.you+': ':l.brand+': '),document.createTextNode(row.text));return p}));if(captionOn)transcript.scrollTop=transcript.scrollHeight}});
+   session=createLiveSession({api:voiceApi,lang,creditCap,onState:updateState,onLevel:n=>{if(!ended)orb.style.setProperty('--voice-level',String(n))},onSeconds:n=>{seconds.hidden=false;seconds.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},onTranscript:(role,text)=>{if(ended)return;const last=lines.at(-1);if(last?.role===role)last.text=(last.text+text).slice(-2000);else lines.push({role,text});lines=lines.slice(-6);transcript.replaceChildren(...lines.map(row=>{const p=el('p','');p.append(el('strong','',row.role==='user'?l.you+': ':l.brand+': '),document.createTextNode(row.text));return p}));if(captionOn)transcript.scrollTop=transcript.scrollHeight}});
    liveSession=session;session.start();
   }
   function cleanup(){if(ended)return;ended=true;session?.close();session=null;liveSession=null;lines=[];transcript.replaceChildren()}
   function end(){cleanup();if(liveDialog.open)liveDialog.close();if(!disposed)mic.focus({preventScroll:true})}
   liveDialog.addEventListener('close',cleanup,{once:true});liveDialog.showModal();
   if(!liveAcknowledged)showConsent();
+  else if(creditCap){state.textContent=voiceQuote;start.hidden=false;start.focus({preventScroll:true})}
   else if(instant||navigator.userActivation?.isActive)begin(false);
   else{state.textContent=l.ready;start.hidden=false;start.focus({preventScroll:true})}
  }
@@ -305,7 +320,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  ru:{title:'Открытые материалы',copy:'Отправляйте только общедоступные или обезличенные материалы. Текст и изображения передаются в бесплатный Google Gemini и могут использоваться для улучшения сервиса. Исходные материалы не сохраняются в истории, ответ AI сохраняется. Проверка личных данных не идеальна.',accept:'Подтвердить и отправить',cancel:'Отмена',details:'Подробнее',question:'Объясните приложенные материалы.',hint:'До 3 файлов · по 5 МБ · текст до 90 КБ; учитывается контекст модели',scan:'Анализ изображений PDF пока недоступен.',scanLimit:'До 3 страниц сканированного или большого PDF за запрос. Разделите документ.',page:'стр.'},
  en:{title:'Public materials',copy:'Send only public or de-identified materials. Text and images go to free Google Gemini and may be used to improve its service. Original attachments are not saved in history; AI answers are saved. Personal-data detection is imperfect.',accept:'Confirm and send',cancel:'Cancel',details:'Learn more',question:'Explain the attached materials.',hint:'Up to 3 files · 5 MB each · 90 KB extracted text; model context also applies',scan:'PDF image analysis is temporarily unavailable.',scanLimit:'Up to 3 pages of a scanned or large PDF per request. Split the document.',page:'page'}
  };
- async function confirmPublicFiles(){
+ async function confirmPublicFiles(creditCap){
   if(disposed||noticeDialog.open||dialog.open||noticeChecking)return false;
   const w=publicFileWords[lang]||publicFileWords.uz;noticeChecking=true;
   try{
@@ -313,7 +328,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    const p=el('p','chat-privacy-copy',w.copy),a=el('a','notice-detail',w.details);a.href='/ommaviyofferta';a.target='_blank';a.rel='noopener noreferrer';
    const names=el('p','chat-privacy-copy',files.map(f=>f.name).join(' · '));
    const actions=el('div','notice-actions'),cancel=textBtn(w.cancel,()=>noticeDialog.close(),'chat-option'),ok=textBtn(w.accept,()=>noticeDialog.close('accepted'),'chat-option chat-primary');
-   actions.append(cancel,ok);noticeDialog.append(h,p,names,a,actions);noticeDialog.returnValue='';
+   actions.append(cancel,ok);noticeDialog.append(h,p,names,a);if(creditCap)noticeDialog.append(el('p','chat-privacy-copy',creditQuote[lang](creditCap)));noticeDialog.append(actions);noticeDialog.returnValue='';
    const answer=new Promise(resolve=>noticeDialog.addEventListener('close',()=>resolve(noticeDialog.returnValue==='accepted'),{once:true}));
    noticeDialog.showModal();ok.focus({preventScroll:true});return await answer;
   }finally{noticeChecking=false}
@@ -372,7 +387,8 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(busy||disposed||loadingThread||olderLoading||service!=='ai'||archivedThread||mode!=='chat'||!status?.modes?.find(x=>x.mode==='chat')?.enabled)return;
   const text=textarea.value.trim();if(!text||files.length||text.length>12000){report('context_too_long');return}
   const free=status.modes.find(x=>x.mode==='chat').free_preview===true;
-  if(free&&!(await acknowledgePreview()))return;
+  if(!free){return sendQuestion(false)}
+  if(!(await acknowledgePreview()))return;
   if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread)return;
   const identity=JSON.stringify([conversation,text,mode,lang,canary]);
   const id=queueDraft?.identity===identity?queueDraft.id:crypto.randomUUID();queueDraft={identity,id};
@@ -388,20 +404,24 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  async function sendQuestion(regenerate){
   if(busy||olderLoading||loadingThread||disposed||service!=='ai'||archivedThread||!status?.modes?.find(x=>x.mode===mode)?.enabled)return;
   if(regenerate&&!conversation)return;
-  const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;if(free&&!(await acknowledgePreview()))return;
+  const publicChat=mode==='chat',selectedMode=mode,selectedEpoch=epoch;
+  const creditCap=publicChat?(status.modes.find(x=>x.mode==='chat').credit_cap||0):0;
+  if(publicChat&&!(await acknowledgePreview()))return;
   if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread)return;
-  const publicFiles=!regenerate&&mode==='chat'?files.slice():[];if(publicFiles.length&&(!free||!(await confirmPublicFiles())))return;
-  if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread||publicFiles.length&&(mode!=='chat'||files.length!==publicFiles.length||files.some((f,i)=>f!==publicFiles[i])))return;
+  const publicFiles=!regenerate&&publicChat?files.slice():[];
+  if(publicFiles.length&&!(await confirmPublicFiles(creditCap)))return;
+  if(disposed||busy||loadingThread||olderLoading||service!=='ai'||archivedThread||mode!==selectedMode||epoch!==selectedEpoch||publicFiles.length&&(mode!=='chat'||files.length!==publicFiles.length||files.some((f,i)=>f!==publicFiles[i])))return;
   let text=textarea.value.trim();if(!text&&publicFiles.length)text=(publicFileWords[lang]||publicFileWords.uz).question;
   const publicPayload=publicFiles.map(f=>f.publicImage?{kind:'image',data:f.publicImage}:{kind:'text',text:f.text});
   const mediaIds=regenerate?[]:files.filter(f=>f.attachmentId).map(f=>f.attachmentId),textFiles=mode==='work'?files.filter(f=>!f.attachmentId):[];if(mediaIds.length&&(!analysisCapability||mode!=='work')){report('provider_unconfigured');return}if(!regenerate&&textFiles.length){text+='\n\n'+textFiles.map(f=>'[FILE: '+f.name+']\n'+f.text+'\n[/FILE]').join('\n\n')}
   if(!regenerate&&(!text||text.length>(mode==='work'?100000:12000))){report('context_too_long');return}
+  if(creditCap&&!publicFiles.length&&!window.confirm(creditQuote[lang](creditCap)))return;
   const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();
   const request={id,controller,started:false};active=request;busy=true;stopRequested=false;report('');
   if(!regenerate){rows.push({role:'user',content:text+(publicFiles.length?'\n[YURISTIM_PUBLIC_ATTACHMENT: '+publicFiles.length+'; original material is not retained in chat history]':'')+(mediaIds.length?'\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]':''),mode});textarea.value='';textarea.style.height='auto';files=[];renderFiles()}
   const answer={role:'assistant',content:'',mode,pending:true};rows.push(answer);renderRows();syncControls();let done=false;
   const deadline=setTimeout(()=>controller.abort(),135000);
-  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:free,...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){request.started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
+  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:publicChat,...(creditCap?{credit_cap:creditCap}:{}),...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){request.started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){last.classList.add('chat-streaming');last.textContent=answer.content;messages.scrollTop=messages.scrollHeight}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
    if(!done&&!disposed)throw Error('failed');
   }catch(e){if(!disposed){if(!request.started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}if(request.started&&publicFiles.length&&!answer.content&&!stopRequested){files=oldFiles;textarea.value=oldText;renderFiles()}report(e.name==='AbortError'?'cancelled':e.message)}}
   finally{answer.pending=false;if(!answer.content)rows=rows.filter(row=>row!==answer);cache.invalidate();clearTimeout(deadline);active=null;busy=false;stopRequested=false;if(!disposed){renderRows();syncControls();refreshStatus();menu?.refresh()}}

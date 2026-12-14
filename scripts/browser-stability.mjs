@@ -92,6 +92,24 @@ try{
   await page.waitForFunction(value=>document.querySelector('.chat-input')?.value===value,draft,{timeout:3000});
   assert.equal(cancelledRequest,pending.postDataJSON().request_id);
  }finally{releaseGeneration();heldGeneration=null}
+ const baseMode=status.modes[0];
+ status.modes[0]={...baseMode,free_preview:false,credit_cap:120};
+ try{
+  await page.reload();
+  await page.evaluate(async()=>{const {mountChat}=await import('/chat-ui.js');window.disposeChat=mountChat({root:document.querySelector('#screen'),token:async()=>'synthetic',accountId:'11111111-1111-4111-8111-111111111111',onLogout:()=>{},lang:'uz',platform:'web'})});
+  await page.locator('.chat-status').waitFor({state:'hidden'});
+  await page.locator('.chat-input').fill('Synthetic metered question.');
+  const previous=request;
+  const send=page.getByRole('button',{name:'Yuborish',exact:true});
+  const cancelledQuote=new Promise((resolve,reject)=>page.once('dialog',dialog=>dialog.dismiss().then(resolve,reject)));
+  await Promise.all([send.click(),cancelledQuote]);
+  assert.equal(request,previous);
+  const acceptedQuote=new Promise((resolve,reject)=>page.once('dialog',dialog=>dialog.accept().then(()=>resolve(dialog.message()),reject)));
+  const [,quote]=await Promise.all([send.click(),acceptedQuote]);
+  await page.getByText('Synthetic response.',{exact:true}).waitFor();
+  assert.match(quote,/120 kredit/);
+  assert.equal(request.credit_cap,120);
+ }finally{status.modes[0]=baseMode}
  const phoneImages=await page.evaluate(async()=>{
   const c=document.createElement('canvas');c.width=4032;c.height=3024;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#00865f');g.addColorStop(1,'#ffffff');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
   return ['image/jpeg','image/png','image/webp'].map(type=>({type,data:c.toDataURL(type,.85).split(',')[1]}));

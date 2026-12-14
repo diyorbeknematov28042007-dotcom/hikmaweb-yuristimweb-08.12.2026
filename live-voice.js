@@ -2,11 +2,11 @@
 const LIVE_MODEL='gemini-3.8-live';
 const SOCKET='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 let activeLive=null,pendingRelease=Promise.resolve();
-function releaseLiveSession(api,sessionId){
+function releaseLiveSession(api,sessionId,metered){
  const controller=new AbortController();
  let timer;
  const timeout=new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve()},3000)});
- const release=Promise.resolve().then(()=>api('live_session',{session_id:sessionId,state:'closed'},controller.signal)).catch(()=>{});
+ const release=Promise.resolve().then(()=>api('live_session',{session_id:sessionId,state:'closed',...(metered?{metered:true}:{})},controller.signal)).catch(()=>{});
  return Promise.race([release,timeout]).finally(()=>clearTimeout(timer));
 }
 export async function requestLiveGrant(api,body,signal){
@@ -20,7 +20,13 @@ export async function requestLiveGrant(api,body,signal){
  }
 }
 export function liveSocketUrl(grant,now=Date.now()){
- if(grant?.model!==LIVE_MODEL||typeof grant.token!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(grant.token)||grant.seconds!==120||!Number.isFinite(Date.parse(grant.expires_at))||Date.parse(grant.expires_at)<=now||Date.parse(grant.expires_at)>now+125000)throw Error('live_invalid');
+ if(grant?.model!==LIVE_MODEL||grant.seconds!==120||!Number.isFinite(Date.parse(grant.expires_at))||Date.parse(grant.expires_at)<=now||Date.parse(grant.expires_at)>now+125000)throw Error('live_invalid');
+ if(grant.transport==='relay'){
+  const url=new URL(grant.relay_url);
+  if(url.protocol!=='wss:'||url.username||url.password||url.port||url.search||url.hash||url.pathname!=='/live/'+grant.session_id||typeof grant.ticket!=='string'||!/^[\w-]{43}$/.test(grant.ticket))throw Error('live_invalid');
+  return url.href;
+ }
+ if(typeof grant.token!=='string'||!/^auth_tokens\/[-\w.]{8,8192}$/.test(grant.token))throw Error('live_invalid');
  const u=new URL(SOCKET);u.searchParams.set('access_token',grant.token);return u.href;
 }
 export function pcmBase64(buffer){
@@ -49,7 +55,7 @@ export function voiceLevel(samples){
  for(let i=0;i<samples.length;i+=4){const n=samples[i];if(!Number.isFinite(n))continue;sum+=n*n;count++}
  return count?Math.min(1,Math.sqrt(sum/count)*3):0;
 }
-export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},onSeconds=()=>{},onLevel=()=>{}}){
+export function createLiveSession({api,lang,creditCap=0,onState=()=>{},onTranscript=()=>{},onSeconds=()=>{},onLevel=()=>{}}){
  let closed=false,ready=false,muted=false,started=false,ctx=null,stream=null,socket=null,source=null,worklet=null,gain=null,nextTime=0,timer=null,connectTimer=null,deadline=0,thinkingTimer=null,heardSpeech=false,lastSpeech=0,sessionId=null;
  const players=new Set(),controller=new AbortController();
  function level(n){try{onLevel(n)}catch{}}
@@ -59,7 +65,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
  function close(reason='stopped'){
   if(closed)return;closed=true;ready=false;controller.abort();clearTimeout(connectTimer);clearInterval(timer);clearThinking();level(0);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide);
   if(activeLive===close)activeLive=null;
-  if(sessionId)pendingRelease=releaseLiveSession(api,sessionId);
+  if(sessionId)pendingRelease=releaseLiveSession(api,sessionId,creditCap>0);
   clearPlayback();if(worklet){worklet.port.onmessage=null;worklet.port.close();try{worklet.disconnect()}catch{}}
   for(const node of [source,gain])try{node?.disconnect()}catch{}
   stream?.getTracks().forEach(t=>{t.removeEventListener('ended',microphoneEnded);t.stop()});
@@ -87,7 +93,7 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
   const x=JSON.parse(raw);if(x.error||x.goAway){close(x.goAway?'expired':x.error?.code===429||x.error?.status==='RESOURCE_EXHAUSTED'?'providerLimit':'error');return}
   if(Object.hasOwn(x,'setupComplete')){
    if(ready)return;
-   const ack=await api('live_session',{session_id:sessionId,state:'active'},controller.signal);
+   const ack=await api('live_session',{session_id:sessionId,state:'active',...(creditCap>0?{metered:true}:{})},controller.signal);
    if(closed)return;if(ack?.updated!==true)throw Error('live_expired');
    ready=true;clearTimeout(connectTimer);onState(muted?'muted':'listening');worklet.port.postMessage(!muted);
    const tick=()=>{const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));onSeconds(seconds);if(!seconds)close('expired')};timer=setInterval(tick,250);tick();return;
@@ -118,17 +124,20 @@ export function createLiveSession({api,lang,onState=()=>{},onTranscript=()=>{},o
    await pendingRelease;if(closed)return;
    sessionId=crypto.randomUUID();
    connectTimer=setTimeout(()=>close('error'),18000);
-   const grant=await requestLiveGrant(api,{lang,consent:'public_voice_v1',session_id:sessionId},controller.signal);if(closed)return;
-   if(grant.session_id!==sessionId)throw Error('live_invalid');
-   deadline=Date.parse(grant.expires_at);const url=liveSocketUrl(grant),setup=liveSetup(grant);socket=new WebSocket(url);
+   const grant=await requestLiveGrant(api,{lang,consent:'public_voice_v1',session_id:sessionId,...(creditCap>0?{credit_cap:creditCap}:{})},controller.signal);if(closed)return;
+   const metered=grant.transport==='relay';
+   if(grant.session_id!==sessionId||metered!==(creditCap>0)||(metered&&grant.reserved!==creditCap))throw Error('live_invalid');
+   deadline=Date.parse(grant.expires_at);
+   const url=liveSocketUrl(grant),setup=metered?null:liveSetup(grant);
+   socket=metered?new WebSocket(url,['yuristim-live-v1',grant.ticket]):new WebSocket(url);
    clearTimeout(connectTimer);
    connectTimer=setTimeout(()=>close('error'),12000);
-   socket.onopen=()=>{if(!closed)send(setup)};
+   socket.onopen=()=>{if(!closed&&setup)send(setup)};
    socket.onmessage=e=>{messages=messages.then(()=>receive(e)).catch(()=>close('error'))};
    socket.onerror=()=>close(ready?'disconnected':'error');
    socket.onclose=e=>close(ready?(e.wasClean&&e.code===1000?'stopped':'disconnected'):'error');
    if(document.hidden){close();return}
-  }catch(e){close(e?.name==='NotAllowedError'?'permission':['rate_limited','live_attempt_limit'].includes(e?.message)?'limit':e?.message==='live_expired'?'expired':e?.message==='live_in_progress'?'inProgress':e?.message==='live_capacity'?'capacity':e?.message==='live_provider_limit'?'providerLimit':['live_unavailable','live_unsupported'].includes(e?.message)?'unavailable':e?.message==='live_consent_required'?'consent':'error')}
+  }catch(e){close(e?.name==='NotAllowedError'?'permission':['rate_limited','live_attempt_limit'].includes(e?.message)?'limit':e?.message==='live_expired'?'expired':e?.message==='live_in_progress'?'inProgress':e?.message==='live_capacity'?'capacity':e?.message==='live_provider_limit'?'providerLimit':['live_unavailable','live_unsupported'].includes(e?.message)?'unavailable':e?.message==='live_consent_required'?'consent':e?.message==='insufficient_credits'?'insufficient_credits':e?.message==='credit_confirmation_required'?'credit_confirmation_required':'error')}
  }
  function toggleMute(){
   if(closed||!ready)return muted;muted=!muted;stream?.getAudioTracks().forEach(t=>{t.enabled=!muted});worklet?.port.postMessage(!muted);
