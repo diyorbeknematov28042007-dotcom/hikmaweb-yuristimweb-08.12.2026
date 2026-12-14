@@ -9,10 +9,10 @@ const id='33333333-3333-4333-8333-333333333333',user='11111111-1111-4111-8111-11
 const config={mode:'chat',provider:'gemini',model:'gemini-3.5-flash-lite',enabled:true,free_preview:true,max_input_tokens:12000};
 const env={GEMINI_API_KEY:'synthetic',LIVE_VOICE_ENABLED:'true',LIVE_VOICE_FREE_TIER_VERIFIED:'true',GEMINI_LIVE_MODEL:LIVE_MODEL};
 const body={session_id:id,lang:'uz',consent:LIVE_CONSENT};
-test('iOS missing MIME accepts supported image extensions but conflicting and HEIC formats fail',()=>{
+test('iOS missing MIME accepts supported image extensions but conflicting and active image formats fail',()=>{
  for(const type of ['', 'application/octet-stream'])assert.equal(selectedImageMime({name:'photo.JPG',type}),'image/jpeg');
  assert.equal(selectedImageMime({name:'photo',type:'image/png'}),'image/png');
- for(const file of [{name:'photo.heic',type:'image/heic'},{name:'photo.jpg',type:'image/png'},{name:'photo',type:''}])assert.throws(()=>selectedImageMime(file));
+ for(const file of [{name:'photo.svg',type:'image/svg+xml'},{name:'photo.jpg',type:'image/png'},{name:'photo',type:''}])assert.throws(()=>selectedImageMime(file));
 });
 test('public UTF-8 limit accepts realistic text over 6 KB and rejects oversized multibyte material',()=>{
  const check=text=>validatePublicAttachments({mode:'chat',general_question:true,public_attachment_consent:true,public_attachments:[{kind:'text',text}]},'web',false,config,()=>false,env);

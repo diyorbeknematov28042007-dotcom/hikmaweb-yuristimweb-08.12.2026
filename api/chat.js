@@ -1,4 +1,4 @@
-import {observeRequest,observeStreamError,observeGatewayError} from '../server/telemetry.js';
+import {observeRequest,observeStreamError,observeGatewayError,observeAttachmentClientError} from '../server/telemetry.js';
 import {randomUUID} from 'node:crypto';
 import {db,containsPreviewPrivateData,botAuthorized,getProfile,status,bootstrap,history,limit,runGeneration,botThread,clearBotThread,claimBotUpdate} from '../server/gateway.js';
 import {linkedTelegramAccount} from '../server/telegram-account.js';
@@ -90,6 +90,11 @@ export default async function handler(req,res){
    await limit(a,user,'live_session',30);
    if(!['active','closed'].includes(b.state))throw new GatewayError('invalid_request');
    return res.json({updated:await updateLiveSession(a,user,b.session_id,b.state)});
+  }
+  if(action==='attachment_diagnostic'){
+   await limit(a,user,action,10);
+   if(!observeAttachmentClientError({code:b.code,stage:b.stage,format:b.format,size_class:b.size_class,platform:b.platform}))throw new GatewayError('invalid_request');
+   return res.json({ok:true});
   }
   if(action==='attachment_capability'){
    await limit(a,user,'attachment_capability',12);

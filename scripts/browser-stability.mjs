@@ -9,7 +9,7 @@ import {validatePublicAttachments} from '../server/public-attachments.js';
 const dist=resolve('dist');
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname;
- if(path==='/harness'){res.setHeader('Content-Type','text/html');return res.end('<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat.css"><div id="shell"><main id="screen"></main></div>')}
+ if(path==='/harness'){res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'");res.setHeader('Content-Type','text/html');return res.end('<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat.css"><div id="shell"><main id="screen"></main></div>')}
  const file=resolve(dist,'.'+path);if(!file.startsWith(dist+'/'))throw Error('path');
  const data=await readFile(file);res.setHeader('Content-Type',({'.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.css':'text/css','.svg':'image/svg+xml'})[extname(file)]||'application/octet-stream');res.end(data);
  }catch{res.statusCode=404;res.end()}});
@@ -48,7 +48,7 @@ try{
   const p=await d.preparePublicPdf(file(pdf,'sample.pdf','application/pdf'),{allowImages:true});
   const text=await d.extractDocument(file(docx,'sample.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
   const c=document.createElement('canvas');c.width=c.height=64;const ctx=c.getContext('2d');ctx.fillStyle='#0044ff';ctx.fillRect(0,0,64,64);
-  const jpeg=await (await fetch(c.toDataURL('image/jpeg'))).blob();
+  const jpeg=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg'));
   const image=await d.preparePublicImage(new File([jpeg],'photo.jpg',{type:''}));
   return {pdfText:p[0].text,docxText:text,image,jpeg:await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(jpeg)})};
  },{pdf:textPdf.toString('base64'),docx:docx.toString('base64')});
@@ -68,6 +68,25 @@ try{
  await page.locator('.chat-chip').waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
  await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachment_consent,true);
+ const phoneImages=await page.evaluate(async()=>{
+  const c=document.createElement('canvas');c.width=4032;c.height=3024;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#00865f');g.addColorStop(1,'#ffffff');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
+  return ['image/jpeg','image/png','image/webp'].map(type=>({type,data:c.toDataURL(type,.85).split(',')[1]}));
+ });
+ const {heic}=JSON.parse(await readFile(new URL('./fixtures/public-blue-heic.json',import.meta.url),'utf8'));
+ phoneImages.push({type:'image/heic',data:heic});
+ for(const image of phoneImages){
+
+  await page.reload();
+  await page.evaluate(async()=>{const {mountChat}=await import('/chat-ui.js');window.disposeChat=mountChat({root:document.querySelector('#screen'),token:async()=>'synthetic',accountId:'11111111-1111-4111-8111-111111111111',onLogout:()=>{},lang:'uz',platform:'web'})});
+  await page.locator('.chat-status').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Qo‘shimcha imkoniyatlar',exact:true}).click();
+  const wait=page.waitForEvent('filechooser',{timeout:10000});wait.catch(()=>{});await page.getByRole('button',{name:'Rasm biriktirish',exact:true}).click();const picker=await wait;
+  const ext=image.type==='image/heic'?'heic':image.type.split('/')[1];await picker.setFiles({name:'phone.'+ext,mimeType:image.type,buffer:Buffer.from(image.data,'base64')});
+  await page.locator('.chat-chip').waitFor();
+  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();await page.getByText('Synthetic response.',{exact:true}).waitFor();
+  assert.equal(request.public_attachments[0].kind,'image');
+  const verified=validatePublicAttachments(request,'web',false,{mode:'chat',provider:'gemini',model:'gemini-3.5-flash-lite',enabled:true,free_preview:true},()=>false,{GEMINI_API_KEY:'synthetic',PUBLIC_IMAGE_PREVIEW_ENABLED:'true'});assert.equal(verified.images.length,1);
+ }
  const live=await page.evaluate(async()=>{
   const {createLiveSession}=await import('/live-voice.js'),states=[],calls=[],seconds=[],texts=[];
   const OriginalSocket=window.WebSocket,OriginalContext=window.AudioContext,originalCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),contexts=[],streams=[];let audio=0;
@@ -88,5 +107,5 @@ try{
  });
  assert.ok(live.audio>0);assert.ok(live.states.includes('speaking'));assert.ok(live.states.includes('muted'));assert.ok(live.stopped);assert.ok(live.seconds.length&&live.seconds.every(x=>x.active));assert.ok(live.calls.some(x=>x.state==='closed'));
  assert.deepEqual(failures,[]);
- console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
+ console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}

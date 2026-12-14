@@ -1,4 +1,4 @@
-import {PUBLIC_TEXT_BYTES,PUBLIC_FILE_COUNT,PUBLIC_FILE_BYTES} from './attachment-policy.js';
+import {PUBLIC_TEXT_BYTES,PUBLIC_FILE_COUNT,PUBLIC_FILE_BYTES,PUBLIC_IMAGE_SOURCE_BYTES} from './attachment-policy.js';
 import {extractDocument,isSupported,downloadWord,preparePublicImage,preparePublicPdf} from './documents.js';
 import {mountMenu,menuText} from './menu-ui.js';
 import {mountCampus} from './campus-ui.js';
@@ -35,10 +35,16 @@ function inline(parent,s){
  parent.append(document.createTextNode(s.slice(from)));
 }
 for(const [language,extra] of Object.entries({
- uz:{attachment_text_limit:'Ajratilgan matn 90 KB dan oshdi. Hujjatni qismlarga bo‘ling.',attachment_type:'JPG, PNG yoki WebP tanlang. HEIC/HEIF rasmni avval JPG qilib saqlang.',attachment_invalid:'Biriktirma yaroqsiz. Faylni qayta tanlang.',attachment_provider_disabled:'Biriktirma tahlili vaqtincha mavjud emas.',attachment_token_check_failed:'Fayl kontekstini tekshirib bo‘lmadi. Qayta urinib ko‘ring.',provider_rate:'Google so‘rov limiti vaqtincha tugadi. Birozdan keyin urinib ko‘ring.',provider_credentials:'AI provayderiga ulanish sozlamalarida muammo bor.'},
- ru:{attachment_text_limit:'Извлечённый текст превышает 90 КБ. Разделите документ.',attachment_type:'Выберите JPG, PNG или WebP. Сначала сохраните HEIC/HEIF как JPG.',attachment_invalid:'Некорректное вложение. Выберите файл заново.',attachment_provider_disabled:'Анализ вложений временно недоступен.',attachment_token_check_failed:'Не удалось проверить контекст файла. Повторите попытку.',provider_rate:'Временно исчерпан лимит Google. Попробуйте позже.',provider_credentials:'Ошибка настройки подключения к AI.'},
- en:{attachment_text_limit:'Extracted text exceeds 90 KB. Split the document.',attachment_type:'Choose JPG, PNG or WebP. Save HEIC/HEIF as JPG first.',attachment_invalid:'Invalid attachment. Select the file again.',attachment_provider_disabled:'Attachment analysis is temporarily unavailable.',attachment_token_check_failed:'Could not check file context. Try again.',provider_rate:'Google request limit reached. Try again shortly.',provider_credentials:'AI provider connection is misconfigured.'}
+ uz:{attachment_text_limit:'Ajratilgan matn 90 KB dan oshdi. Hujjatni qismlarga bo‘ling.',attachment_type:'JPG, PNG, WebP yoki HEIC/HEIF rasm tanlang.',attachment_invalid:'Biriktirma yaroqsiz. Faylni qayta tanlang.',attachment_provider_disabled:'Biriktirma tahlili vaqtincha mavjud emas.',attachment_token_check_failed:'Fayl kontekstini tekshirib bo‘lmadi. Qayta urinib ko‘ring.',provider_rate:'Google so‘rov limiti vaqtincha tugadi. Birozdan keyin urinib ko‘ring.',provider_credentials:'AI provayderiga ulanish sozlamalarida muammo bor.'},
+ ru:{attachment_text_limit:'Извлечённый текст превышает 90 КБ. Разделите документ.',attachment_type:'Выберите JPG, PNG, WebP или HEIC/HEIF.',attachment_invalid:'Некорректное вложение. Выберите файл заново.',attachment_provider_disabled:'Анализ вложений временно недоступен.',attachment_token_check_failed:'Не удалось проверить контекст файла. Повторите попытку.',provider_rate:'Временно исчерпан лимит Google. Попробуйте позже.',provider_credentials:'Ошибка настройки подключения к AI.'},
+ en:{attachment_text_limit:'Extracted text exceeds 90 KB. Split the document.',attachment_type:'Choose JPG, PNG, WebP or HEIC/HEIF.',attachment_invalid:'Invalid attachment. Select the file again.',attachment_provider_disabled:'Attachment analysis is temporarily unavailable.',attachment_token_check_failed:'Could not check file context. Try again.',provider_rate:'Google request limit reached. Try again shortly.',provider_credentials:'AI provider connection is misconfigured.'}
 }))Object.assign(W[language],extra);
+for(const [language,extra] of Object.entries({
+ uz:{attachment_source_limit:'Rasmni tayyorlash uchun asl hajm 20 MB dan oshmasligi kerak.',attachment_pixel_limit:'Rasm 16 megapikseldan katta. Kichraytirib qayta tanlang.',attachment_decode:'Rasmni o‘qib bo‘lmadi. Boshqa nusxasini tanlang.',attachment_encode:'Rasmni xavfsiz hajmgacha siqib bo‘lmadi. Kichraytirib qayta tanlang.'},
+ ru:{attachment_source_limit:'Исходное изображение должно быть не больше 20 МБ.',attachment_pixel_limit:'Изображение больше 16 Мп. Уменьшите его.',attachment_decode:'Не удалось прочитать изображение. Выберите другую копию.',attachment_encode:'Не удалось сжать изображение до безопасного размера. Уменьшите его.'},
+ en:{attachment_source_limit:'The source photo must be at most 20 MB for local preparation.',attachment_pixel_limit:'Image exceeds 16 megapixels. Resize it and try again.',attachment_decode:'Could not decode this image. Choose another copy.',attachment_encode:'Could not compress this image to a safe size. Resize it and try again.'}
+}))Object.assign(W[language],extra);
+for(const [language,message] of Object.entries({uz:' Hozirgi bepul sinovda Muloqot va jonli ovoz uchun 0 kredit olinadi.',ru:' В текущем бесплатном тесте общение и голосовой диалог стоят 0 кредитов.',en:' Conversation and Live Voice currently cost 0 credits during this free preview.'}))W[language].freeNotice+=message;
 const fence=String.fromCharCode(96).repeat(3);
 export function renderAnswer(node,text){
  node.replaceChildren();const lines=normalize(text).split('\n');let i=0;
@@ -114,9 +120,9 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  en:{brand:'Yuristim',ready:'Ready to talk?',thinking:'Thinking…',captions:'Captions',you:'You',retry:'Reconnect',dictation:'Voice typing',limit:'Connection limit. Try again later.',providerLimit:'Google voice quota reached.',unavailable:'Live Voice is temporarily unavailable.',unmute:'Unmute microphone',mute:'Mute microphone'}
  };
  const liveNoticeWords={
- uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
- ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
- en:{heading:'Important information',copy:'Audio is sent to Google Gemini and may be used to improve its free service. Do not share personal or confidential information. Audio and transcripts are not saved in Yuristim history. Sessions last up to 2 minutes.',accept:'I understand',details:'Learn more',cancel:'Cancel',start:'Start',revoke:'Withdraw voice consent',revoked:'Voice consent withdrawn.'}
+ uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha. Bepul sinov: 0 kredit.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
+ ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут. Бесплатный тест: 0 кредитов.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
+ en:{heading:'Important information',copy:'Audio is sent to Google Gemini and may be used to improve its free service. Do not share personal or confidential information. Audio and transcripts are not saved in Yuristim history. Sessions last up to 2 minutes. Free preview: 0 credits.',accept:'I understand',details:'Learn more',cancel:'Cancel',start:'Start',revoke:'Withdraw voice consent',revoked:'Voice consent withdrawn.'}
  };
  function refreshLiveCapability(force=false){
   if(disposed||mode!=='chat')return Promise.resolve(false);
@@ -307,20 +313,27 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    noticeDialog.showModal();ok.focus({preventScroll:true});return await answer;
   }finally{noticeChecking=false}
  }
+ function imageIssue(code,f,stage){
+  report(code);const known=['image/jpeg','image/png','image/webp','image/heic','image/heif'];
+  rawApi('attachment_diagnostic',{code,stage,format:known.includes(f?.type)?f.type:'unknown',size_class:!f?'unknown':f.size<=5*1024*1024?'le5mb':f.size<=PUBLIC_IMAGE_SOURCE_BYTES?'le20mb':'gt20mb',platform}).catch(()=>{});
+ }
  async function attach(image=false){
   const selectedMode=mode,publicMode=mode==='chat',config=status?.modes?.find(x=>x.mode===mode),w=publicFileWords[lang]||publicFileWords.uz;
   if(publicMode&&!(image?config?.public_images:config?.public_documents)||!publicMode&&(mode!=='work'||image)){report('workOnly');return}
-  const input=el('input');input.type='file';input.multiple=true;input.accept=image?'.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp':'.pdf,.docx,.txt,.md,.csv,.json';
+  const input=el('input');input.type='file';input.multiple=true;input.accept=image?'.jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif':'.pdf,.docx,.txt,.md,.csv,.json';
   input.hidden=true;root.append(input);const removePicker=()=>input.remove();input.addEventListener('cancel',removePicker,{once:true});
   input.onchange=async()=>{
    const limits=publicMode?{count:PUBLIC_FILE_COUNT,bytes:PUBLIC_FILE_BYTES,text:PUBLIC_TEXT_BYTES}:status?.attachmentLimits||{count:3,bytes:5*1024*1024,text:90000};
    const selected=[...input.files];removePicker();if(busy||disposed||mode!==selectedMode||!selected.length)return;
-   if(files.length+selected.length>limits.count||selected.some(f=>!f.size||f.size>limits.bytes||!image&&!isSupported(f.name))||selected.reduce((n,f)=>n+f.size,0)+files.reduce((n,f)=>n+f.size,0)>50*1024*1024){report('fileError');return}
-   let total=files.reduce((n,f)=>n+(publicMode?new TextEncoder().encode(f.text||'').length:(f.text||'').length),0);
+   const oversizedImage=image&&selected.find(f=>f.size>PUBLIC_IMAGE_SOURCE_BYTES);
+   if(oversizedImage){imageIssue('attachment_source_limit',oversizedImage,'source');return}
+   if(files.length+selected.length>limits.count||selected.some(f=>!f.size||f.size>(image?PUBLIC_IMAGE_SOURCE_BYTES:limits.bytes)||!image&&!isSupported(f.name))||selected.reduce((n,f)=>n+f.size,0)+files.reduce((n,f)=>n+f.size,0)>50*1024*1024){report('fileError');return}
+   let currentFile=null,total=files.reduce((n,f)=>n+(publicMode?new TextEncoder().encode(f.text||'').length:(f.text||'').length),0);
    busy=true;syncControls();report('loading');
    try{
     const batch=[];
     for(const f of selected){
+     currentFile=f;
      const name=f.name.replace(/[\r\n]/g,' ').slice(0,150);
      if(image){batch.push({name,text:'',size:f.size,publicImage:await preparePublicImage(f)});continue}
      if(publicMode&&/\.pdf$/i.test(f.name)){
@@ -335,7 +348,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
     }
     if(files.length+batch.length>limits.count)throw Error('scanPageLimit');
     if(disposed||mode!==selectedMode)return;files.push(...batch);renderFiles();report('');
-   }catch(e){if(!disposed){if(e.message==='attachment_text_limit')report('attachment_text_limit');else if(e.message==='attachment_type')report('attachment_type');else if(publicMode&&e.message==='scanPageLimit')error.textContent=w.scanLimit;else if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
+   }catch(e){if(!disposed){if(image)imageIssue(['attachment_type','attachment_source_limit','attachment_pixel_limit','attachment_decode','attachment_encode'].includes(e.message)?e.message:'fileError',currentFile,'prepare');else if(e.message==='attachment_text_limit')report(e.message);else if(publicMode&&e.message==='scanPageLimit')error.textContent=w.scanLimit;else if(publicMode&&e.message==='scanUnsupported')error.textContent=w.scan;else report(e.message==='scanUnsupported'?'scanUnsupported':'fileError')}}
    finally{busy=false;if(!disposed)syncControls()}
   };input.click()
  }

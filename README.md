@@ -9,6 +9,8 @@ Bu README yangi dasturchi yoki yangi AI chat uchun birinchi o‘qiladigan hujjat
 
 Eng yangi [14.12.2026 audit va release dalillari](docs/AUDIT-2026-12-14.md): Muloqot biriktirmalari haqiqiy token hisobidan tekshiriladi; Live Voice idempotent sessiya leaselaridan foydalanadi. Jismoniy iPhone/Mini App sinovi alohida qoladi. Pullik Ish rejimi o‘chiq.
 
+[Rasm va kredit bo‘yicha qo‘shimcha tekshiruv](docs/IMAGE-CREDIT-2026-12-14.md): katta telefon rasmini siqishdan oldingi 5 MB to‘sig‘i tuzatildi, HEIC/HEIF uchun mahalliy konvertatsiya qo‘shildi. Bepul Muloqot va Live Voice hozir 0 kredit; narxlash o‘zgartirilmadi.
+
 Bot CLI alohida `bot/package.json` va lockfileda mahkamlangan: `npm --prefix bot ci --ignore-scripts`, `npm --prefix bot run check`; production uchun `npm --prefix bot run deploy`, secretsiz branch preview uchun `npm --prefix bot run preview`. Preview production kalitlari va bazasini meros olmaydi; maxsus test resurslarisiz webhook 503 qaytaradi.
 
 ## 1. Mahsulot va maqsad
