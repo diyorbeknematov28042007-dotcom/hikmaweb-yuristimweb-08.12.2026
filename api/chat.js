@@ -90,7 +90,7 @@ export default async function handler(req,res){
    return res.json(action==='attachment_reserve'?await reserveUpload(a,user,b):await confirmUpload(a,user,b.attachment_id));
   }
   if(action==='bot_enqueue'){
-   if(b.attachment_ids!==undefined)throw new GatewayError('attachment_provider_disabled',403);
+   if(b.attachment_ids!==undefined||b.public_attachments!==undefined)throw new GatewayError('attachment_provider_disabled',403);
    await limit(a,user,'bot_enqueue',12);
    if(b.general_question!==true||!Number.isSafeInteger(b.update_id)||b.update_id<0||typeof b.text!=='string'||!b.text.trim()||b.text.length>12000||!['uz','ru','en'].includes(b.lang))throw new GatewayError('invalid_request');
    if(containsPreviewPrivateData(b.text))return res.json({state:'private'});
@@ -114,7 +114,7 @@ export default async function handler(req,res){
    return res.json({jobs:q.data});
   }
   if(action==='workspace_enqueue'){
-   if(b.attachment_ids!==undefined)throw new GatewayError('attachment_provider_disabled',403);
+   if(b.attachment_ids!==undefined||b.public_attachments!==undefined)throw new GatewayError('attachment_provider_disabled',403);
    const canary=b.canary===true;
    if(canary){
     const owner=await a.from('profiles').select('telegram_id').eq('id',user).single();
