@@ -1,5 +1,5 @@
 // Deterministic, local calculations. Scope and rate dates are displayed in UI.
-export const RATES=Object.freeze({bhm:440000,minimumWage:1360000,pensionBase:504000,pensionMin:983000,pensionSupplementFloor:1083000,disabilityBenefit:1083000,childUnder3:386000,child3to18:295000,childSecond:177000,childFurther:118000,materialAid:450000,baseEffective:'2026-09-01',socialEffective:'2026-07-01',source:'https://lex.uz/docs/-8283656'});
+export const RATES=Object.freeze({bhm:440000,minimumWage:1360000,pensionBase:504000,pensionMin:983000,pensionSupplementFloor:1083000,disabilityBenefit:1083000,childUnder3:386000,child3to18:295000,childSecond:177000,childFurther:118000,materialAid:450000,oldAgeBenefit:878000,careBenefit:878000,survivorBase:878000,survivorAdditional:290000,baseEffective:'2026-09-01',socialEffective:'2026-07-01',source:'https://lex.uz/docs/-8283656'});
 const fail=()=>{throw Error('invalid')};
 const num=(v,min=0,max=1e12)=>{if(typeof v==='string'&&!/^\d+(\.\d+)?$/.test(v.trim())||!['string','number'].includes(typeof v))fail();const n=Number(v);if(!Number.isFinite(n)||n<min||n>max)fail();return n};
 const int=(v,min,max)=>{const n=num(v,min,max);if(!Number.isInteger(n))fail();return n};
@@ -20,7 +20,7 @@ export function calculate(id,v){
  case 'labor':{const salary=num(v.salary),norm=num(v.norm,1,744),hours=num(v.hours,0,norm);return {amount:money(salary*hours/norm),hourly:salary/norm}}
  case 'deadline':{
   if(typeof v.start!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.start))fail();const d=new Date(v.start+'T00:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==v.start)fail();
-  const days=int(v.days,1,3650);d.setUTCDate(d.getUTCDate()+days);return {date:d.toISOString().slice(0,10)};
+  const days=int(v.days,1,3650);d.setUTCDate(d.getUTCDate()+days);if(d.getUTCFullYear()>9999)fail();return {date:d.toISOString().slice(0,10)};
  }
  case 'inheritance':{const estate=num(v.estate),heirs=int(v.heirs,1,100);return {amount:money(estate/heirs),share:100/heirs}}
  case 'fine':{const units=num(v.units,0,100000);return {amount:money(units*RATES.bhm),base:RATES.bhm}}
@@ -40,8 +40,8 @@ export function calculate(id,v){
   const type=choice(v.type,['children','aid','disability','oldAge','care','survivor']);
   if(type==='aid')return {amount:RATES.materialAid};
   if(type==='disability')return {amount:RATES.disabilityBenefit};
-  if(type==='oldAge'||type==='care')return {amount:878000};
-  if(type==='survivor')return {amount:878000+(int(v.children,1,30)-1)*290000};
+  if(type==='oldAge'||type==='care')return {amount:type==='oldAge'?RATES.oldAgeBenefit:RATES.careBenefit};
+  if(type==='survivor')return {amount:RATES.survivorBase+(int(v.children,1,30)-1)*RATES.survivorAdditional};
   const count=int(v.children,1,30),young=choice(v.young,['yes','no']);
   return {amount:(young==='yes'?RATES.childUnder3:RATES.child3to18)+(count>=2?RATES.childSecond:0)+Math.max(0,count-2)*RATES.childFurther};
  }
