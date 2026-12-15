@@ -97,7 +97,7 @@ try{
  assert.equal(await page.getByText(/YURISTIM_PUBLIC_ATTACHMENT/).count(),0);
  assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
  const transcript=page.locator('.chat-messages');
- const input=page.getByRole('textbox',{name:'Savolingizni yozing…'});
+ const input=page.getByRole('textbox',{name:'Savol yozing…'});
  const send=page.getByRole('button',{name:'Yuborish',exact:true});
  reply=['## Audit report','- First point','- Second point',
   '| One | Two | Three | Four | Five | Six |','|---|---|---|---|---|---|','| A | B | C | D | E | F |',
