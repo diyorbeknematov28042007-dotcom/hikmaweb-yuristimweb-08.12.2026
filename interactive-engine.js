@@ -50,3 +50,17 @@ export function calculate(id,v){
  default:fail();
  }
 }
+
+ // Optional amortization schedule; final payment reconciles rounding.
+export function mortgageSchedule(v){
+ const r=calculate('mortgage',v),months=int(v.months,1,600),rate=num(v.rate,0,100)/1200;
+ let balance=money(num(v.price,1)-num(v.down,0,num(v.price,1)));
+ const rows=[];
+ for(let month=1;month<=months&&balance>0;month++){
+  const interest=money(balance*rate);
+  const principal=month===months?balance:Math.min(balance,Math.max(0,r.amount-interest));
+  balance-=principal;
+  rows.push({month,payment:principal+interest,principal,interest,balance});
+ }
+ return {rows,total:rows.reduce((s,x)=>s+x.payment,0),interest:rows.reduce((s,x)=>s+x.interest,0)};
+}
