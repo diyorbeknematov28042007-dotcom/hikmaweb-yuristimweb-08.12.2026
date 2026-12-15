@@ -31,9 +31,17 @@ test('audio worklet downsampling emits 100 ms at 48 and 44.1 kHz',()=>{
   const sent=[];let Worklet;
   const context={sampleRate:rate,AudioWorkletProcessor:class{constructor(){this.port={postMessage:b=>sent.push(b)}}},registerProcessor:(name,klass)=>{assert.equal(name,'yuristim-pcm');Worklet=klass}};
   vm.runInNewContext(code,context);const w=new Worklet();const samples=new Float32Array(rate/10).fill(.5);
+  w.process([[samples]],[[new Float32Array(128)]]);assert.equal(sent.length,0);
+  w.port.onmessage({data:1});
   for(let i=0;i<samples.length;i+=128)w.process([[samples.slice(i,i+128)]],[[new Float32Array(128)]]);
-  assert.equal(sent.length,1);assert.equal(sent[0].byteLength,3200);assert.equal(new DataView(sent[0]).getInt16(0,true),16384);
-  w.port.onmessage({data:false});w.process([[samples]],[[new Float32Array(128)]]);assert.equal(sent.length,1);
+  assert.equal(sent.length,1);assert.equal(sent[0].generation,1);assert.equal(sent[0].buffer.byteLength,3200);assert.equal(new DataView(sent[0].buffer).getInt16(0,true),16384);
+  const half=rate/20;
+  w.process([[samples.slice(0,half)]],[[new Float32Array(128)]]);
+  w.port.onmessage({data:0});w.process([[samples]],[[new Float32Array(128)]]);assert.equal(sent.length,1);
+  w.port.onmessage({data:2});
+  w.process([[samples.slice(0,half)]],[[new Float32Array(128)]]);assert.equal(sent.length,1);
+  w.process([[new Float32Array(half)]],[[new Float32Array(128)]]);assert.equal(sent.length,2);assert.equal(sent[1].generation,2);
+  assert.equal(new DataView(sent[1].buffer).getInt16(3198,true),0);
  }
 });
 

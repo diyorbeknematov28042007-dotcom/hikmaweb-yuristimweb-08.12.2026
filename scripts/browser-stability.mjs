@@ -209,19 +209,57 @@ try{
  const live=await page.evaluate(async()=>{
   const {createLiveSession}=await import('/live-voice.js'),states=[],calls=[],seconds=[],texts=[];
   const OriginalSocket=window.WebSocket,OriginalContext=window.AudioContext,originalCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),contexts=[],streams=[];
-  let audio=0,currentSocket;
+  let audio=0,audioEnds=0,currentSocket;
   window.AudioContext=class extends OriginalContext{constructor(...args){super(...args);contexts.push(this)}};
   navigator.mediaDevices.getUserMedia=async constraints=>{const stream=await originalCapture(constraints);streams.push(stream);return stream};
   const pcm=btoa(String.fromCharCode(...new Uint8Array(4800)));
-  window.WebSocket=class{static OPEN=1;constructor(){currentSocket=this;this.readyState=1;this.bufferedAmount=0;setTimeout(()=>this.onopen?.(),0)}send(raw){const x=JSON.parse(raw);if(x.setup)setTimeout(()=>this.onmessage?.({data:JSON.stringify({setupComplete:{}})}),20);if(x.realtimeInput?.audio&&++audio===1)this.onmessage?.({data:JSON.stringify({serverContent:{inputTranscription:{text:'Synthetic input'},outputTranscription:{text:'Synthetic reply'},modelTurn:{parts:[{inlineData:{data:pcm,mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}})})}close(){this.readyState=3}};
+  const longPcm=pcm.repeat(5);
+  const modelAudio=data=>({modelTurn:{parts:[{inlineData:{data,mimeType:'audio/pcm;rate=24000'}}]}});
+  const reply=serverContent=>currentSocket.onmessage?.({data:JSON.stringify({serverContent})});
+  window.WebSocket=class{
+   static OPEN=1;
+   constructor(){currentSocket=this;this.readyState=1;this.bufferedAmount=0;setTimeout(()=>this.onopen?.(),0)}
+   send(raw){
+    const x=JSON.parse(raw);
+    if(x.setup)setTimeout(()=>this.onmessage?.({data:JSON.stringify({setupComplete:{}})}),20);
+    if(x.realtimeInput?.audio)audio++;
+    if(x.realtimeInput?.audioStreamEnd)audioEnds++;
+   }
+   close(){this.readyState=3}
+  };
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,30))}throw Error('fake live pipeline timed out')};
   const api=async(action,b)=>{calls.push({action,state:b.state});if(action==='live_token')return {session_id:b.session_id,token:'auth_tokens/synthetic-live-token',model:'gemini-3.8-live',seconds:120,expires_at:new Date(Date.now()+120000).toISOString(),setup:{model:'models/gemini-3.8-live',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'Synthetic public test.'}]}}};return {updated:true}};
   let session;
   try{
    session=createLiveSession({api,lang:'uz',onState:x=>states.push(x),onSeconds:x=>seconds.push({value:x,active:calls.some(c=>c.state==='active')}),onTranscript:(role,text)=>texts.push({role,text})});
-   await session.start();await wait(()=>texts.length===2);
-   const muted=session.toggleMute();if(!muted||streams[0].getAudioTracks()[0].enabled)throw Error('mute did not disable captured track');
-   session.toggleMute();currentSocket.onclose({code:1006,wasClean:false});
+   await session.start();await wait(()=>audio>0);
+   reply({...modelAudio(pcm),inputTranscription:{text:'Synthetic input'},outputTranscription:{text:'Synthetic reply'}});
+   await wait(()=>states.at(-1)==='speaking');
+   const beforeReply=audio;
+   await delay(260);
+   if(audio!==beforeReply||states.at(-1)!=='speaking')throw Error('microphone resumed between answer chunks');
+   reply({...modelAudio(longPcm),turnComplete:true});
+   await delay(190);
+   if(audio!==beforeReply||states.at(-1)!=='speaking')throw Error('microphone resumed before buffered audio finished');
+   await wait(()=>audio>beforeReply);
+   if(texts.length!==2)throw Error('voice transcript was lost');
+
+   reply(modelAudio(longPcm));await wait(()=>states.at(-1)==='speaking');
+   const beforeSkip=audio;
+   session.skipReply();await wait(()=>states.at(-1)==='skipping');
+   reply(modelAudio(pcm));await delay(170);
+   if(audio!==beforeSkip||states.at(-1)!=='skipping')throw Error('skip resumed microphone while model was still answering');
+   reply({turnComplete:true});await wait(()=>audio>beforeSkip);
+
+   reply({...modelAudio(longPcm),turnComplete:true});await wait(()=>states.at(-1)==='speaking');
+   const beforeMute=audio,muted=session.toggleMute();
+   if(!muted||streams[0].getAudioTracks()[0].enabled)throw Error('mute did not disable captured track');
+   if(audioEnds!==0)throw Error('mute during answer interrupted input handling');
+   await wait(()=>states.at(-1)==='muted');await delay(140);
+   if(audio!==beforeMute)throw Error('microphone was reopened by playback after manual mute');
+   session.toggleMute();await wait(()=>audio>beforeMute);
+   currentSocket.onclose({code:1006,wasClean:false});
    await wait(()=>contexts.every(c=>c.state==='closed')&&calls.some(c=>c.state==='closed'));
    return {states,audio,calls,seconds,stopped:streams.every(s=>s.getTracks().every(t=>t.readyState==='ended'))};
   }finally{session?.close();window.WebSocket=OriginalSocket;window.AudioContext=OriginalContext;navigator.mediaDevices.getUserMedia=originalCapture}
@@ -285,5 +323,5 @@ try{
   await adminPage.getByRole('button',{name:'Yangilash',exact:true}).click();
   assert.equal((await refreshed).postDataJSON().offset,0);
  }finally{await adminPage.close()}
- console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
+ console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,mic_pauses_through_audio_playback_and_skipped_replies:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}
