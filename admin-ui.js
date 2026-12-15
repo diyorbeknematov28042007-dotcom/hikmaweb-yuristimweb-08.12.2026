@@ -36,7 +36,7 @@ $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();if(busy)return;busy=true;const button=e.currentTarget.querySelector('button');button.disabled=true;const password=$('password').value;$('password').value='';$('login-status').textContent='';
  try{await api('login',{password});busy=false;await load(true)}catch(e){$('login-status').textContent=messages[e.message]||messages.unavailable}finally{busy=false;button.disabled=false}
 });
-$('logout').addEventListener('click',async()=>{showLogin();try{await api('logout')}catch{$('login-status').textContent='Serverda chiqish tasdiqlanmadi. Sessiya 15 daqiqada tugaydi.'}});
+$('logout').addEventListener('click',async()=>{showLogin();try{await api('logout')}catch{$('login-status').textContent='Serverda chiqish tasdiqlanmadi. Sessiya ko‘pi bilan 24 soatda tugaydi.'}});
 $('refresh').addEventListener('click',()=>load());
 $('search-form').addEventListener('submit',e=>{e.preventDefault();if(busy)return;search=$('search').value.trim();offset=0;load()});
 $('prev').addEventListener('click',()=>{if(!busy&&offset>0){offset=Math.max(0,offset-25);load()}});

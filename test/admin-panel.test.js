@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adminConfigured,verifyAdminPassword,sameAdminOrigin,newAdminToken,adminTokenHash,adminCookie,adminQuery,readAdminCookie,ADMIN_COOKIE,ADMIN_HOST,ADMIN_ORIGIN} from '../server/admin-security.js';
+import {adminConfigured,verifyAdminPassword,sameAdminOrigin,newAdminToken,adminTokenHash,adminCookie,adminQuery,readAdminCookie,ADMIN_COOKIE,ADMIN_HOST,ADMIN_ORIGIN,SESSION_SECONDS} from '../server/admin-security.js';
 import {readFileSync} from 'node:fs';
 const env={YURISTIM_ADMIN_PASSWORD:'test-only-high-entropy-example-not-a-real-password'};
 test('admin is disabled by default and rejects short or incorrect passwords',()=>{
  assert.equal(adminConfigured({}),false);assert.equal(adminConfigured({YURISTIM_ADMIN_PASSWORD:'short'}),false);
+ assert.equal(adminConfigured({YURISTIM_ADMIN_PASSWORD:'Ab1cDef'}),false);
+ const eight={YURISTIM_ADMIN_PASSWORD:'T3stOnly'};
+ assert.equal(adminConfigured(eight),true);
+ assert.equal(verifyAdminPassword('T3stOnly',eight),true);
+ assert.equal(verifyAdminPassword('t3stOnly',eight),false);
  assert.equal(verifyAdminPassword('bad',env),false);assert.equal(verifyAdminPassword(env.YURISTIM_ADMIN_PASSWORD,env),true);
 });
 test('admin session is random, protected, and invalidated by password rotation',()=>{
  const token=newAdminToken(),hash=adminTokenHash(token,env);
  assert.match(hash,/^[a-f0-9]{64}$/);assert.notEqual(token,newAdminToken());assert.notEqual(hash,adminTokenHash(token,{YURISTIM_ADMIN_PASSWORD:'a-different-long-test-only-password'}));
- assert.equal(adminTokenHash('bad',env),null);assert.match(adminCookie(token,900),/HttpOnly; Secure; SameSite=Strict; Max-Age=900/);
+ assert.equal(adminTokenHash('bad',env),null);assert.equal(SESSION_SECONDS,86400);assert.match(adminCookie(token,SESSION_SECONDS),/HttpOnly; Secure; SameSite=Strict; Max-Age=86400/);
  assert.equal(readAdminCookie({headers:{cookie:'x=1; '+ADMIN_COOKIE+'='+token}}),token);
  assert.equal(readAdminCookie({headers:{cookie:ADMIN_COOKIE+'=a; '+ADMIN_COOKIE+'=b'}}),null);
 });

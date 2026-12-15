@@ -3,8 +3,8 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 export const ADMIN_ORIGIN='https://yuristimweb.hikmaweb.uz';
 export const ADMIN_HOST='yuristimweb.hikmaweb.uz';
 export const ADMIN_COOKIE='__Host-yuristim-admin';
-export const SESSION_SECONDS=900;
-export const adminConfigured=(env=process.env)=>typeof env.YURISTIM_ADMIN_PASSWORD==='string'&&env.YURISTIM_ADMIN_PASSWORD.length>=24&&Buffer.byteLength(env.YURISTIM_ADMIN_PASSWORD)<=512;
+export const SESSION_SECONDS=86400;
+export const adminConfigured=(env=process.env)=>typeof env.YURISTIM_ADMIN_PASSWORD==='string'&&env.YURISTIM_ADMIN_PASSWORD.length>=8&&Buffer.byteLength(env.YURISTIM_ADMIN_PASSWORD)<=512;
 const digest=value=>createHash('sha256').update(value).digest();
 export function verifyAdminPassword(value,env=process.env){
  return adminConfigured(env)&&typeof value==='string'&&Buffer.byteLength(value)<=512&&timingSafeEqual(digest(value),digest(env.YURISTIM_ADMIN_PASSWORD));
