@@ -1,5 +1,5 @@
 // Deterministic, local calculations. Scope and rate dates are displayed in UI.
-export const RATES=Object.freeze({bhm:440000,minimumWage:1360000,pensionBase:504000,pensionMin:983000,disabilityBenefit:1083000,childUnder3:386000,child3to18:295000,childSecond:177000,childFurther:118000,materialAid:450000,baseEffective:'2026-09-01',socialEffective:'2026-07-01',source:'https://lex.uz/docs/-8283656'});
+export const RATES=Object.freeze({bhm:440000,minimumWage:1360000,pensionBase:504000,pensionMin:983000,pensionSupplementFloor:1083000,disabilityBenefit:1083000,childUnder3:386000,child3to18:295000,childSecond:177000,childFurther:118000,materialAid:450000,baseEffective:'2026-09-01',socialEffective:'2026-07-01',source:'https://lex.uz/docs/-8283656'});
 const fail=()=>{throw Error('invalid')};
 const num=(v,min=0,max=1e12)=>{if(typeof v==='string'&&!/^\d+(\.\d+)?$/.test(v.trim())||!['string','number'].includes(typeof v))fail();const n=Number(v);if(!Number.isFinite(n)||n<min||n>max)fail();return n};
 const int=(v,min,max)=>{const n=num(v,min,max);if(!Number.isInteger(n))fail();return n};
@@ -10,7 +10,7 @@ export function calculate(id,v){
  switch(id){
  case 'bhm':case 'minimum':{
   const base=id==='bhm'?RATES.bhm:RATES.minimumWage,n=num(v.amount);
-  return v.direction==='sum'?{units:n/base,base}:{amount:money(n*base),base};
+  return choice(v.direction,['sum','units'])==='sum'?{units:n/base,base}:{amount:money(n*base),base};
  }
  case 'alimony':{
   const children=int(v.children,1,30),income=num(v.income),share=children===1?.25:children===2?1/3:.5,min=children*RATES.minimumWage*.265;
@@ -33,13 +33,15 @@ export function calculate(id,v){
   const sex=choice(v.sex,['male','female']),age=int(v.age,0,120),years=int(v.years,0,80),salary=num(v.salary);
   const required=sex==='male'?25:20,ageRequired=sex==='male'?60:55;
   if(age<ageRequired||years<required)return {review:'pensionReview'};
-  const base=Math.min(salary,RATES.pensionBase*12);
-  return {amount:money(Math.max(base*.55,RATES.pensionMin)+base*.01*(years-required)),salaryBase:money(base),extraYears:years-required};
+  const base=Math.min(Math.max(salary,RATES.pensionBase),RATES.pensionBase*12);
+  return {amount:money(Math.max(RATES.pensionSupplementFloor,Math.max(base*.55,RATES.pensionMin)+base*.01*(years-required))),salaryBase:money(base),extraYears:years-required};
  }
  case 'benefit':{
-  const type=choice(v.type,['children','aid','disability']);
+  const type=choice(v.type,['children','aid','disability','oldAge','care','survivor']);
   if(type==='aid')return {amount:RATES.materialAid};
   if(type==='disability')return {amount:RATES.disabilityBenefit};
+  if(type==='oldAge'||type==='care')return {amount:878000};
+  if(type==='survivor')return {amount:878000+(int(v.children,1,30)-1)*290000};
   const count=int(v.children,1,30),young=choice(v.young,['yes','no']);
   return {amount:(young==='yes'?RATES.childUnder3:RATES.child3to18)+(count>=2?RATES.childSecond:0)+Math.max(0,count-2)*RATES.childFurther};
  }
