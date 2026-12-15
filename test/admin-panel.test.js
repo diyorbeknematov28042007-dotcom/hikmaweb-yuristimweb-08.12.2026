@@ -5,6 +5,11 @@ import {readFileSync} from 'node:fs';
 const env={YURISTIM_ADMIN_PASSWORD:'test-only-high-entropy-example-not-a-real-password'};
 test('admin is disabled by default and rejects short or incorrect passwords',()=>{
  assert.equal(adminConfigured({}),false);assert.equal(adminConfigured({YURISTIM_ADMIN_PASSWORD:'short'}),false);
+ assert.equal(adminConfigured({YURISTIM_ADMIN_PASSWORD:'Ab1cDef'}),false);
+ const eight={YURISTIM_ADMIN_PASSWORD:'T3stOnly'};
+ assert.equal(adminConfigured(eight),true);
+ assert.equal(verifyAdminPassword('T3stOnly',eight),true);
+ assert.equal(verifyAdminPassword('t3stOnly',eight),false);
  assert.equal(verifyAdminPassword('bad',env),false);assert.equal(verifyAdminPassword(env.YURISTIM_ADMIN_PASSWORD,env),true);
 });
 test('admin session is random, protected, and invalidated by password rotation',()=>{
