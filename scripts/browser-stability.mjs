@@ -31,7 +31,8 @@ const docx=await Packer.toBuffer(new Document({sections:[{children:Array.from({l
 const status={balance:2000,attachmentLimits:{count:3,bytes:5242880,text:90000},modes:[{mode:'chat',enabled:true,free_preview:true,public_documents:true,public_images:true},{mode:'work',enabled:false}]};
 const profile={display_name:'Synthetic test',username:'synthetic_test',balance:2000,lots:[{kind:'weekly',granted:2000,remaining:2000,expires_at:'2026-12-20T19:00:00Z'}]};
 let request=null;
-let heldGeneration=null,cancelledRequest=null;
+let heldGeneration=null,cancelledRequest=null,replyGate=null;
+let reply='Synthetic response.';
 await page.route('**/api/chat',async route=>{
  const b=route.request().postDataJSON();let data={};
  if(b.action==='bootstrap')data={profile,status,conversations:[]};
@@ -44,7 +45,8 @@ await page.route('**/api/chat',async route=>{
  else if(b.action==='generate'){
   request=b;
   if(heldGeneration){await heldGeneration;return route.abort().catch(()=>{})}
-  return route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start',conversation_id:'11111111-1111-4111-8111-111111111111'})+'\n\ndata: '+JSON.stringify({type:'delta',text:'Synthetic response.'})+'\n\ndata: '+JSON.stringify({type:'done',status:'completed',balance:2000})+'\n\n'})
+  if(replyGate)await replyGate;
+  return route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start',conversation_id:'11111111-1111-4111-8111-111111111111'})+'\n\ndata: '+JSON.stringify({type:'delta',text:reply})+'\n\ndata: '+JSON.stringify({type:'done',status:'completed',balance:2000})+'\n\n'})
  }
  await route.fulfill({json:data});
 });
@@ -90,7 +92,54 @@ try{
  ]);
  await page.locator('.chat-chip').nth(1).waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
- await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
+ await page.getByText('Synthetic response.',{exact:true}).waitFor();
+ await page.getByText('2 ta biriktirma · Asl fayllar tarixda saqlanmaydi',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/YURISTIM_PUBLIC_ATTACHMENT/).count(),0);
+ assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
+ const transcript=page.locator('.chat-messages');
+ const input=page.getByRole('textbox',{name:'Savol yozing…'});
+ const send=page.getByRole('button',{name:'Yuborish',exact:true});
+ reply=['## Audit report','- First point','- Second point',
+  '| One | Two | Three | Four | Five | Six |','|---|---|---|---|---|---|','| A | B | C | D | E | F |',
+  ...Array.from({length:35},(_,i)=>'Sample paragraph '+(i+1)+' with sufficient text to wrap on a phone.')
+ ].join('\n');
+ await input.fill('Synthetic layout question.');
+ await send.click();
+ await page.getByRole('heading',{name:'Audit report'}).waitFor();
+ assert.equal(await transcript.getByRole('listitem').count(),2);
+ const tableRegion=transcript.getByRole('region',{name:'Jadval'});
+ await page.setViewportSize({width:320,height:568});
+ assert.ok(await tableRegion.evaluate(el=>el.scrollWidth>el.clientWidth));
+ assert.equal(await transcript.evaluate(el=>el.scrollWidth),await transcript.evaluate(el=>el.clientWidth));
+
+ let releaseReply;
+ replyGate=new Promise(resolve=>{releaseReply=resolve});
+ reply='The following test reply was delivered.';
+ try{
+  await input.fill('Synthetic follow-up.');
+  await send.click();
+  await page.getByRole('button',{name:'To‘xtatish',exact:true}).waitFor();
+  await transcript.evaluate(el=>{el.scrollTop=120});
+  const latest=page.getByRole('button',{name:'So‘nggi xabarga o‘tish'});
+  await latest.waitFor();
+  releaseReply();
+  await transcript.getByText(reply,{exact:true}).waitFor();
+  assert.equal(await transcript.evaluate(el=>el.scrollTop),120);
+  await latest.click();
+  assert.ok(await transcript.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop<=1));
+  await latest.waitFor({state:'hidden'});
+
+  await page.setViewportSize({width:390,height:430});
+  await input.fill('A long draft\n'.repeat(12));
+  const composerBox=await page.locator('.chat-composer').boundingBox();
+  assert.ok(composerBox.height<120&&composerBox.y+composerBox.height<=430);
+  await page.setViewportSize({width:1363,height:936});
+  const answer=transcript.getByRole('heading',{name:'Audit report'});
+  assert.ok((await answer.boundingBox()).width<=736);
+ }finally{
+  releaseReply();replyGate=null;reply='Synthetic response.';
+  await page.setViewportSize({width:390,height:844});
+ }
  let releaseGeneration;
  heldGeneration=new Promise(resolve=>{releaseGeneration=resolve});
  try{
