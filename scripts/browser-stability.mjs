@@ -92,7 +92,10 @@ try{
  ]);
  await page.locator('.chat-chip').nth(1).waitFor();assert.ok(await page.getByRole('button',{name:'Yuborish',exact:true}).isEnabled());
  await page.getByRole('button',{name:'Yuborish',exact:true}).click();await page.getByRole('button',{name:'Tasdiqlayman, yuborish',exact:true}).click();
- await page.getByText('Synthetic response.',{exact:true}).waitFor();assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
+ await page.getByText('Synthetic response.',{exact:true}).waitFor();
+ await page.getByText('2 ta biriktirma · Asl fayllar tarixda saqlanmaydi',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/YURISTIM_PUBLIC_ATTACHMENT/).count(),0);
+ assert.ok(request.public_attachments[0].text.length>6000);assert.equal(request.public_attachments[1].kind,'image');assert.equal(request.public_attachment_consent,true);
  const transcript=page.locator('.chat-messages');
  const input=page.getByRole('textbox',{name:'Savolingizni yozing…'});
  const send=page.getByRole('button',{name:'Yuborish',exact:true});

@@ -24,6 +24,7 @@
  padding:10px 14px;border-radius:18px 18px 5px 18px;background:var(--soft);line-height:1.5;
 }
 .chat-message.user .chat-content{white-space:pre-wrap}
+.chat-attachment-history{display:block;margin-top:5px;font-size:12px;line-height:1.35;color:var(--muted);white-space:normal}
 .chat-message.assistant{padding:2px 2px 0}
 .chat-content p{margin:0 0 7px;white-space:pre-wrap}
 .chat-content h2,.chat-content h3,.chat-content h4{line-height:1.35;margin:17px 0 8px}

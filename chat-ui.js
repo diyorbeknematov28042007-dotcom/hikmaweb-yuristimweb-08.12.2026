@@ -64,6 +64,12 @@ const meteredVoiceNotice={
  en:'Audio is relayed to Google Gemini through Yuristim. Audio and transcripts are not saved in history. Do not share personal or confidential information.'
 };
 const fence=String.fromCharCode(96).repeat(3);
+const attachmentHistoryLabel={
+ uz:count=>count+' ta biriktirma · Asl fayllar tarixda saqlanmaydi',
+ ru:count=>'Вложения: '+count+' · Исходные файлы не хранятся в истории',
+ en:count=>count+(count==='1'?' attachment':' attachments')+' · Original files are not kept in history'
+};
+const attachmentMarker=/\n\[YURISTIM_(?:PUBLIC|IMAGE)_ATTACHMENT: (\d+); original (?:material is|images are) not retained in chat history\]$/;
 const listItem=/^ *(?:([-*+])|(\d{1,9})[.)])\s+(.+)$/;
 export function renderAnswer(node,text,tableLabel='Table'){
  node.replaceChildren();const lines=normalize(text).split('\n');let i=0;
@@ -396,7 +402,10 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   for(const row of rows){
    const wrap=el('article','chat-message '+row.role),content=el('div','chat-content');
    if(row.role!=='assistant'){
-    content.textContent=row.content;wrap.append(content);messages.append(wrap);continue;
+    const marker=attachmentMarker.exec(row.content);
+    content.textContent=marker?row.content.slice(0,marker.index):row.content;
+    if(marker)content.append(el('small','chat-attachment-history',attachmentHistoryLabel[lang](marker[1])));
+    wrap.append(content);messages.append(wrap);continue;
    }
    if(!row.pending)renderAnswer(content,row.content,t('table'));
    else if(row.content){content.classList.add('chat-streaming');content.textContent=row.content}
