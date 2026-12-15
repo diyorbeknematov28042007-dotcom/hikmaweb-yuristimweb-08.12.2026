@@ -1,16 +1,23 @@
 const $=id=>document.getElementById(id);
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=String(text);return e};
 let offset=0,search='',matched=0,epoch=0,busy=false;
+let displayedOffset=0,displayedSearch='';
 const number=n=>new Intl.NumberFormat('uz-UZ').format(Number(n)||0);
 const date=s=>s?new Intl.DateTimeFormat('uz-UZ',{timeZone:'Asia/Tashkent',dateStyle:'medium',timeStyle:'short'}).format(new Date(s)):'—';
 const messages={not_configured:'Admin kirishi hali sozlanmagan.',invalid_password:'Parol noto‘g‘ri.',rate_limited:'Juda ko‘p urinish. Keyinroq qayta urinib ko‘ring.',unauthorized:'Sessiya tugagan. Qayta kiring.',unavailable:'Xizmat vaqtincha mavjud emas.',origin:'Faqat asosiy domen orqali kiring.'};
 async function api(action,body={}){
- const r=await fetch('/api/admin',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...body})});
- const d=await r.json().catch(()=>({}));
- if(!r.ok)throw Error(d.error||'unavailable');return d;
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  const r=await fetch('/api/admin',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:controller.signal});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||'unavailable');
+  return d;
+ }finally{clearTimeout(timer)}
 }
 function showLogin(message=''){
  epoch++;busy=false;$('dashboard').hidden=true;$('logout').hidden=true;$('login').hidden=false;$('password').value='';$('login-status').textContent=message;$('users').replaceChildren();$('stats').replaceChildren();$('search').value='';search='';offset=0;matched=0;
+ displayedOffset=0;displayedSearch='';
 }
 function render(d){
  $('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;
@@ -25,11 +32,12 @@ function render(d){
   for(const [label,value] of data){const f=node('div','field');f.append(node('span','',label),node('strong','',value));fields.append(f)}card.append(fields);return card
  }));
  matched=Number(d.matched)||0;$('page-info').textContent=matched?number(offset+1)+'–'+number(Math.min(offset+25,matched))+' / '+number(matched):'0';$('prev').disabled=offset===0;$('next').disabled=offset+25>=matched;$('status').textContent=matched?'':'Foydalanuvchi topilmadi.';
+ displayedOffset=offset;displayedSearch=search;
 }
 async function load(initial=false){
  if(busy)return;busy=true;const n=epoch;$('refresh').disabled=true;
  try{const d=await api('snapshot',{offset,search});if(n===epoch){if(offset>0&&offset>=Number(d.matched)){offset=0;busy=false;return load()}render(d)}}
- catch(e){if(n===epoch){if(initial||e.message==='unauthorized'||e.message==='not_configured')showLogin(initial&&e.message==='unauthorized'?'':messages[e.message]||messages.unavailable);else{$('users').replaceChildren();$('stats').replaceChildren();$('status').textContent=messages[e.message]||messages.unavailable}}}
+ catch(e){if(n===epoch){if(initial||e.message==='unauthorized'||e.message==='not_configured')showLogin(initial&&e.message==='unauthorized'?'':messages[e.message]||messages.unavailable);else{offset=displayedOffset;search=displayedSearch;$('status').textContent=messages[e.message]||messages.unavailable}}}
  finally{if(n===epoch){busy=false;$('refresh').disabled=false}}
 }
 $('login-form').addEventListener('submit',async e=>{

@@ -18,9 +18,9 @@ for(const [language,extra] of Object.entries({"uz":{"workPending":"Biz sizning i
 for(const [language,extra] of Object.entries({"uz":{"freeShort":"Shaxsiy va maxfiy ma’lumotlarni kiritmang.","details":"Batafsil","privacy":"Bepul sinov va maxfiylik","balanceLabel":"Kredit balansi"},"ru":{"freeShort":"Не вводите личные и конфиденциальные данные.","details":"Подробнее","privacy":"Бесплатный режим и конфиденциальность","balanceLabel":"Баланс кредитов"},"en":{"freeShort":"Do not enter personal or confidential data.","details":"Details","privacy":"Free preview and privacy","balanceLabel":"Credit balance"}}))Object.assign(W[language],extra);
 for(const [l,x] of Object.entries({uz:{typing:'Yozmoqda…',freeConfirm:'Bepul Muloqot rejimida faqat umumiy savollar bering. Shaxsiy va maxfiy ma’lumotlarni kiritmang. Google so‘rov va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin. Tushundim.'},ru:{typing:'Пишет…',freeConfirm:'В бесплатном режиме задавайте только общие вопросы. Не вводите личные и конфиденциальные данные. Google может использовать запросы и ответы для улучшения сервисов.'},en:{typing:'Writing…',freeConfirm:'Use free Conversation mode only for general questions. Do not enter personal or confidential data. Google may use prompts and responses to improve its services.'}}))Object.assign(W[l],x);
 for(const [language,labels] of Object.entries({
- uz:{older:'Avvalgi xabarlarni yuklash',latest:'So‘nggi xabarga o‘tish',table:'Jadval'},
- ru:{older:'Загрузить предыдущие сообщения',latest:'К последнему сообщению',table:'Таблица'},
- en:{older:'Load earlier messages',latest:'Go to latest message',table:'Table'}
+ uz:{older:'Avvalgi xabarlarni yuklash',latest:'So‘nggi xabarga o‘tish',table:'Jadval',answerReady:'Javob tayyor.',statusRetry:'Qayta urinish',statusUnavailable:'Chat holatini yuklab bo‘lmadi.',request_timeout:'Ulanish vaqti tugadi. Qayta urinib ko‘ring.'},
+ ru:{older:'Загрузить предыдущие сообщения',latest:'К последнему сообщению',table:'Таблица',answerReady:'Ответ готов.',statusRetry:'Повторить',statusUnavailable:'Не удалось загрузить состояние чата.',request_timeout:'Время ожидания истекло. Попробуйте снова.'},
+ en:{older:'Load earlier messages',latest:'Go to latest message',table:'Table',answerReady:'Response ready.',statusRetry:'Retry',statusUnavailable:'Could not load the chat status.',request_timeout:'Connection timed out. Try again.'}
 }))Object.assign(W[language],labels);
 for(const [l,x] of Object.entries({uz:{budget_limit:'AI xarajatlari chegarasiga yetildi. Keyinroq urinib ko‘ring.',budget_unavailable:'AI xarajat nazorati vaqtincha mavjud emas.'},ru:{budget_limit:'Достигнут лимит расходов AI.',budget_unavailable:'Контроль расходов AI временно недоступен.'},en:{budget_limit:'AI spending limit reached.',budget_unavailable:'AI spending control is temporarily unavailable.'}}))Object.assign(W[l],x);
 for(const [l,x] of Object.entries({"uz":{"queueCanary":"Navbatda bajarish (sinov)","queueAccepted":"Vazifa navbatga olindi. Profil → AI vazifalari orqali holatini tekshiring.","queueUnavailable":"Sinov navbati hozircha mavjud emas.","queueBusy":"Boshqa faol vazifa mavjud.","queueFull":"Navbat to‘la. Keyinroq urinib ko‘ring.","queueUnknown":"Qabul qilinganligi tasdiqlanmadi. Qayta yuborishdan avval AI vazifalarini tekshiring."},"ru":{"queueCanary":"Выполнить в очереди (тест)","queueAccepted":"Задание принято. Проверьте Профиль → Задания AI.","queueUnavailable":"Тестовая очередь недоступна.","queueBusy":"Есть другое активное задание.","queueFull":"Очередь заполнена.","queueUnknown":"Приём не подтверждён. Проверьте задания перед повторной отправкой."},"en":{"queueCanary":"Run in queue (test)","queueAccepted":"Job accepted. Check Profile → AI jobs.","queueUnavailable":"Test queue unavailable.","queueBusy":"Another job is active.","queueFull":"Queue full. Try again later.","queueUnknown":"Acceptance not confirmed. Check AI jobs before resubmitting."}}))Object.assign(W[l],x);
@@ -119,7 +119,7 @@ export function renderAnswer(node,text,tableLabel='Table'){
 async function* events(body){const reader=body.getReader(),decoder=new TextDecoder();let buffer='';try{while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});let m;while((m=/\r?\n\r?\n/.exec(buffer))){const block=buffer.slice(0,m.index);buffer=buffer.slice(m.index+m[0].length);for(const line of block.split(/\r?\n/)){if(line.startsWith('data:'))yield JSON.parse(line.slice(5))}}if(done)break}}finally{try{await reader.cancel()}catch{}reader.releaseLock()}}
 export function mountChat({root,token,accountId,onLogout,lang:initialLang,platform,onLanguage,onSessionExpired}){
  let lang=W[initialLang]?initialLang:'uz',mode='chat',conversation=null,rows=[],status=null,files=[],busy=false,disposed=false,active=null,recognition=null,speaking=false,stopRequested=false,epoch=0,service='ai',archivedThread=false,menu=null,disposeCampus=null,disposeProfile=null,loadingThread=false,olderAvailable=false,olderLoading=false;
- const cache=createReadCache();let bootFlight=null,profileIdentity=null;
+ const cache=createReadCache();let bootFlight=null,profileIdentity=null,statusUnavailable=false,statusFlight=null;
  const t=k=>W[lang][k]||W.uz[k]||W[lang].failed;
  const noticeVersion='free_ai_notice_v2';let noticeChecking=false,liveCreditCap=0,fixedVoiceCharge=false;
  const noticeWords={
@@ -154,7 +154,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   finally{noticeChecking=false}
  }
 
- const shell=root.closest('#shell');shell.classList.add('chat-active');root.className='screen chat-screen';root.replaceChildren();
+ const shell=root.closest('#shell');shell.classList.add('chat-active');root.className='screen chat-screen';root.removeAttribute('aria-live');root.replaceChildren();
  const top=el('div','chat-header'),menuBtn=iconBtn('menu',t('menu'),()=>panel('menu')),seg=el('div','chat-segment'),profileBtn=iconBtn('user',t('profile'),()=>panel('profile'));
  const chatBtn=textBtn(t('chat'),()=>setMode('chat'),'chat-mode'),workBtn=textBtn(t('work'),()=>setMode('work'),'chat-mode');
  profileBtn.classList.add('chat-avatar-button');const avatar=el('span','chat-avatar','Y');avatar.setAttribute('aria-hidden','true');profileBtn.replaceChildren(avatar);
@@ -162,6 +162,10 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const serviceTitle=el('div','chat-service-title');serviceTitle.hidden=true;seg.append(chatBtn,workBtn);seg.dataset.mode='chat';top.append(menuBtn,seg,serviceTitle,profileBtn);
  const banner=el('div','chat-status'),transcript=el('div','chat-transcript'),messages=el('div','chat-messages'),error=el('p','chat-error');
  error.setAttribute('role','alert');
+ const bannerText=el('span');bannerText.setAttribute('role','status');
+ const statusRetry=textBtn(t('statusRetry'),retryStatus,'chat-option chat-status-retry');
+ statusRetry.hidden=true;banner.append(bannerText,statusRetry);
+ const announcement=el('p','chat-announcement');announcement.setAttribute('role','status');
  messages.tabIndex=-1;
  const nearLatest=()=>messages.scrollHeight-messages.scrollTop-messages.clientHeight<=48;
  const jump=iconBtn('down',t('latest'),()=>{
@@ -180,7 +184,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  const mic=iconBtn('mic',t('mic'),()=>mode==='chat'?openLiveVoice():voice()),send=iconBtn('send',t('send'),()=>sendQuestion(false),'chat-send');
  const foot=el('div','chat-disclaimer');const footText=el('span','',t('legal'));const details=textBtn(t('details'),()=>panel('privacy'),'chat-privacy-link');details.hidden=true;foot.append(footText,details);
  const creditNote=el('small','chat-credit-cap');creditNote.hidden=true;foot.prepend(creditNote);
- const options=el('section','inline-attachment-options');options.id='chat-attachment-options';options.hidden=true;options.setAttribute('role','group');options.setAttribute('aria-label',t('add'));controls.append(add,textarea,mic,send);composer.append(options,fileRow,controls);root.append(top,banner,transcript,error,composer,foot);
+ const options=el('section','inline-attachment-options');options.id='chat-attachment-options';options.hidden=true;options.setAttribute('role','group');options.setAttribute('aria-label',t('add'));controls.append(add,textarea,mic,send);composer.append(options,fileRow,controls);root.append(top,banner,transcript,error,composer,foot,announcement);
  const pending=el('section','chat-work-pending');pending.hidden=true;pending.setAttribute('role','status');const art=el('div','chat-work-art');art.setAttribute('aria-hidden','true');art.innerHTML=workAntArt;const pendingTitle=el('h1'),pendingNote=el('p'),back=textBtn(t('backChat'),()=>setMode('chat'),'chat-option chat-primary chat-work-back');pending.append(art,pendingTitle,pendingNote,back);root.append(pending);
  const servicePage=el('section','stage3-service-page');servicePage.hidden=true;root.append(servicePage);
  const dialog=el('dialog','chat-panel');root.append(dialog);
@@ -357,8 +361,35 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  textarea.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.ctrlKey){e.preventDefault();sendQuestion(false)}});
  const report=k=>{if(!disposed)error.textContent=k?t(k):''};
  function setMode(v){if(busy||!['chat','work'].includes(v))return;stopAttachment();if(service!=='ai')openService('ai');if(mode!==v)files=[];mode=v;report('');renderFiles();syncControls();if(v==='chat')refreshLiveCapability()}
- function syncControls(){if(disposed)return;const cap=mode==='chat'&&service==='ai'?status?.modes?.find(x=>x.mode==='chat')?.credit_cap:0;creditNote.hidden=!cap;creditNote.textContent=cap?creditQuote[lang](cap):'';const inService=service!=='ai',unavailable=!inService&&mode==='work'&&!status?.modes?.find(x=>x.mode==='work')?.enabled;root.classList.toggle('stage3-service-open',inService);root.classList.toggle('stage3-archived-thread',archivedThread&&!inService);servicePage.hidden=!inService;seg.hidden=inService;serviceTitle.hidden=!inService;serviceTitle.textContent=inService?menuText(lang,service):'';banner.hidden=inService;error.hidden=inService;root.classList.toggle('work-pending',unavailable);pending.hidden=!unavailable;transcript.hidden=unavailable||inService;jump.title=t('latest');jump.setAttribute('aria-label',jump.title);updateJump();composer.hidden=unavailable||inService||archivedThread;if(attachmentOpen&&(composer.hidden||busy||loadingThread))stopAttachment();foot.hidden=unavailable||inService;pendingTitle.textContent=t('workPending');pendingNote.textContent=t('workPendingNote');back.textContent=t('backChat');chatBtn.textContent=t('chat');workBtn.textContent=t('work');if(status&&!status.modes.some(entry=>entry.mode==='work'&&entry.enabled))workBtn.append(el('small','chat-mode-status',menuText(lang,'comingSoon')));seg.dataset.mode=mode;profileBtn.setAttribute('aria-label',t('profile'));profileBtn.title=t('profile');chatBtn.setAttribute('aria-pressed',String(mode==='chat'));workBtn.setAttribute('aria-pressed',String(mode==='work'));chatBtn.disabled=workBtn.disabled=busy;textarea.placeholder=t('placeholder');textarea.setAttribute('aria-label',t('placeholder'));add.disabled=mic.disabled=busy||archivedThread||loadingThread;mic.title=mode==='chat'?liveLabels[lang].title:t('mic');mic.setAttribute('aria-label',mic.title);textarea.disabled=busy||archivedThread||loadingThread;menuBtn.disabled=profileBtn.disabled=busy;send.innerHTML=svg(busy?'stop':'send');send.title=t(busy?'stop':'send');send.setAttribute('aria-label',send.title);send.disabled=busy?(!active||stopRequested):loadingThread||archivedThread||inService||!status?.modes?.find(x=>x.mode===mode)?.enabled||(!textarea.value.trim()&&!files.length);const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;footText.textContent=free?t('freeShort'):t('legal');details.hidden=!free;details.textContent=t('details');banner.textContent=archivedThread?menuText(lang,'archivedNotice'):!status?t('loading'):status.modes.find(x=>x.mode===mode)?.enabled||unavailable?'':t('disabled');banner.hidden=inService||!banner.textContent;if(attachmentOpen)renderAttachmentOptions()}
- async function rawApi(action,body={},signal){const auth=await token();if(disposed&&!(action==='live_session'&&body.state==='closed'))throw Error('unauthorized');const r=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal,cache:'no-store',keepalive:action==='live_session'});if(action==='generate'&&r.ok&&r.headers.get('content-type')?.includes('text/event-stream'))return r;const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&['session_expired','unauthorized'].includes(d.code)&&!disposed)onSessionExpired?.();throw Error(d.code||(action==='generate'&&r.status===413?'context_too_long':'failed'))}return d}
+ function syncControls(){if(disposed)return;const cap=mode==='chat'&&service==='ai'?status?.modes?.find(x=>x.mode==='chat')?.credit_cap:0;creditNote.hidden=!cap;creditNote.textContent=cap?creditQuote[lang](cap):'';const inService=service!=='ai',unavailable=!inService&&mode==='work'&&!status?.modes?.find(x=>x.mode==='work')?.enabled;root.classList.toggle('stage3-service-open',inService);root.classList.toggle('stage3-archived-thread',archivedThread&&!inService);servicePage.hidden=!inService;seg.hidden=inService;serviceTitle.hidden=!inService;serviceTitle.textContent=inService?menuText(lang,service):'';banner.hidden=inService;error.hidden=inService;root.classList.toggle('work-pending',unavailable);pending.hidden=!unavailable;transcript.hidden=unavailable||inService;jump.title=t('latest');jump.setAttribute('aria-label',jump.title);updateJump();composer.hidden=unavailable||inService||archivedThread;if(attachmentOpen&&(composer.hidden||busy||loadingThread))stopAttachment();foot.hidden=unavailable||inService;pendingTitle.textContent=t('workPending');pendingNote.textContent=t('workPendingNote');back.textContent=t('backChat');chatBtn.textContent=t('chat');workBtn.textContent=t('work');if(status&&!status.modes.some(entry=>entry.mode==='work'&&entry.enabled))workBtn.append(el('small','chat-mode-status',menuText(lang,'comingSoon')));seg.dataset.mode=mode;profileBtn.setAttribute('aria-label',t('profile'));profileBtn.title=t('profile');chatBtn.setAttribute('aria-pressed',String(mode==='chat'));workBtn.setAttribute('aria-pressed',String(mode==='work'));chatBtn.disabled=workBtn.disabled=busy;textarea.placeholder=t('placeholder');textarea.setAttribute('aria-label',t('placeholder'));add.disabled=mic.disabled=busy||archivedThread||loadingThread;mic.title=mode==='chat'?liveLabels[lang].title:t('mic');mic.setAttribute('aria-label',mic.title);textarea.disabled=busy||archivedThread||loadingThread;menuBtn.disabled=profileBtn.disabled=busy;send.innerHTML=svg(busy?'stop':'send');send.title=t(busy?'stop':'send');send.setAttribute('aria-label',send.title);send.disabled=busy?(!active||stopRequested):loadingThread||archivedThread||inService||!status?.modes?.find(x=>x.mode===mode)?.enabled||(!textarea.value.trim()&&!files.length);const free=status?.modes?.find(x=>x.mode===mode)?.free_preview===true;footText.textContent=free?t('freeShort'):t('legal');details.hidden=!free;details.textContent=t('details');updateStatusBanner(inService,unavailable);if(attachmentOpen)renderAttachmentOptions()}
+ function updateStatusBanner(inService,unavailable){
+  const label=archivedThread?menuText(lang,'archivedNotice'):!status?t(statusUnavailable?'statusUnavailable':'loading'):status.modes.find(x=>x.mode===mode)?.enabled||unavailable?'':t('disabled');
+  if(bannerText.textContent!==label)bannerText.textContent=label;
+  statusRetry.hidden=!statusUnavailable||Boolean(status)||archivedThread;
+  statusRetry.textContent=t('statusRetry');banner.hidden=inService||!label;
+ }
+ async function rawApi(action,body={},signal){
+  const auth=await token();if(disposed&&!(action==='live_session'&&body.state==='closed'))throw Error('unauthorized');
+  const controller=action==='generate'?null:new AbortController();
+  const abort=()=>controller?.abort(signal.reason);
+  let timer,timedOut=false;
+  if(controller){
+   if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
+   timer=setTimeout(()=>{timedOut=true;controller.abort()},15000);
+  }
+  try{
+   const response=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:controller?.signal??signal,cache:'no-store',keepalive:action==='live_session'});
+   if(action==='generate'&&response.ok&&response.headers.get('content-type')?.includes('text/event-stream'))return response;
+   const data=await response.json().catch(()=>({}));
+   if(timedOut)throw Error('request_timeout');
+   if(!response.ok){
+    if(response.status===401&&['session_expired','unauthorized'].includes(data.code)&&!disposed)onSessionExpired?.();
+    throw Error(data.code||(action==='generate'&&response.status===413?'context_too_long':'failed'));
+   }
+   return action==='status'?verifiedStatus(data):data;
+  }catch(error){if(timedOut)throw Error('request_timeout');throw error}
+  finally{clearTimeout(timer);if(controller)signal?.removeEventListener('abort',abort)}
+ }
  function cacheKey(action,body){if(action==='profile_summary'||action==='status')return action;if(action==='list'&&!body.query&&!body.archived&&!body.offset)return 'list';if(action==='history'&&body.after_id==null)return 'history:'+body.conversation_id;return null}
  async function api(action,body={},signal){
   if(['generate','conversation_mutate','profile_preferences'].includes(action)){cache.invalidate();try{return await rawApi(action,body,signal)}finally{cache.invalidate()}}
@@ -367,16 +398,36 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   if(bootFlight&&!key.startsWith('history:'))await bootFlight;
   try{return await cache.read(key,()=>rawApi(action,body,signal))}catch(e){if(e.message!=='stale_read'||disposed)throw e;await token();if(disposed)throw Error('unauthorized');return cache.read(key,()=>rawApi(action,body,signal))}
  }
+ function verifiedStatus(value){
+  if(!Array.isArray(value?.modes)||!Number.isFinite(value.balance))throw Error('failed');
+  return value;
+ }
  function bootstrapWorkspace(){
+  if(bootFlight)return bootFlight;
   const version=cache.version();
   bootFlight=rawApi('bootstrap').then(data=>{
    if(disposed||cache.version()!==version)return;
-   cache.seed('profile_summary',data.profile);cache.seed('status',data.status);cache.seed('list',{conversations:data.conversations});
-   status=data.status;syncControls();const p=data.profile;updateIdentity(p);refreshQueueAccess();if(!dialog.open&&!busy){if(p.theme)applyTheme(p.theme);if(p.language&&p.language!==lang)applyLanguage(p.language)}
+   const next=verifiedStatus(data.status);
+   cache.seed('profile_summary',data.profile);cache.seed('status',next);cache.seed('list',{conversations:data.conversations});
+   status=next;statusUnavailable=false;syncControls();const p=data.profile;updateIdentity(p);refreshQueueAccess();if(p&&!dialog.open&&!busy){if(p.theme)applyTheme(p.theme);if(p.language&&p.language!==lang)applyLanguage(p.language)}
   }).catch(()=>{}).finally(()=>{bootFlight=null});
   return bootFlight;
  }
- async function refreshStatus(){try{const s=await api('status');if(!disposed){status=s;syncControls()}}catch(e){report(e.message)}}
+ async function refreshStatus(){
+  if(statusFlight)return statusFlight;
+  statusFlight=api('status').then(next=>{
+   if(!disposed){status=next;statusUnavailable=false;syncControls()}
+  }).catch(()=>{
+   if(!disposed&&!status){statusUnavailable=true;syncControls()}
+  }).finally(()=>{statusFlight=null});
+  return statusFlight;
+ }
+ async function retryStatus(){
+  if(disposed||status||bootFlight||statusFlight)return;
+  statusUnavailable=false;syncControls();
+  await bootstrapWorkspace();
+  if(!disposed&&!status)await refreshStatus();
+ }
  function renderFiles(){
   fileRow.replaceChildren();
   for(const file of files){
@@ -410,7 +461,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
    if(!row.pending)renderAnswer(content,row.content,t('table'));
    else if(row.content){content.classList.add('chat-streaming');content.textContent=row.content}
    else{
-    const dots=el('span','chat-typing');dots.setAttribute('role','status');
+    const dots=el('span','chat-typing');dots.setAttribute('aria-hidden','true');
     dots.append(el('span','chat-typing-label',t('typing')));
     for(let i=0;i<3;i++){const dot=el('i');dot.setAttribute('aria-hidden','true');dots.append(dot)}
     content.append(dots);
@@ -534,12 +585,48 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const oldRows=rows.slice(),oldText=textarea.value,oldFiles=files.slice(),id=crypto.randomUUID(),controller=new AbortController();
   const request={id,controller,started:false};active=request;busy=true;stopRequested=false;report('');
   if(!regenerate){rows.push({role:'user',content:text+(publicFiles.length?'\n[YURISTIM_PUBLIC_ATTACHMENT: '+publicFiles.length+'; original material is not retained in chat history]':'')+(mediaIds.length?'\n[YURISTIM_IMAGE_ATTACHMENT: '+mediaIds.length+'; original images are not retained in chat history]':''),mode});textarea.value='';resizeComposer();files=[];renderFiles()}
-  const answer={role:'assistant',content:'',mode,pending:true};rows.push(answer);renderRows();syncControls();let done=false;
+  const answer={role:'assistant',content:'',mode,pending:true};
+  rows.push(answer);renderRows();syncControls();
+  announcement.textContent=t('typing');
+  let done=false,frame=null,delta='',streamText=null;
+  function paintStream(){
+   frame=null;if(disposed||!delta)return;
+   const follow=nearLatest();
+   if(!streamText){
+    const content=messages.lastElementChild?.querySelector('.chat-content');
+    if(!content)return;
+    content.classList.add('chat-streaming');
+    streamText=document.createTextNode('');content.replaceChildren(streamText);
+   }
+   streamText.appendData(delta);delta='';
+   if(follow)messages.scrollTop=messages.scrollHeight;
+   updateJump();
+  }
   const deadline=setTimeout(()=>controller.abort(),135000);
-  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:publicChat,...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);for await(const e of events(response.body)){if(disposed)break;if(e.type==='start'){request.started=true;conversation=e.conversation_id;if(stopRequested)api('cancel',{request_id:id}).catch(()=>{})}if(e.type==='queued')report('queued');if(e.type==='delta'){if(!answer.content)report('');answer.content+=e.text;const last=messages.querySelector('.chat-message:last-child .chat-content');if(last){const follow=nearLatest();last.classList.add('chat-streaming');last.textContent=answer.content;if(follow)messages.scrollTop=messages.scrollHeight;updateJump()}}if(e.type==='done'){done=true;status.balance=e.balance;if(e.status==='cancelled')report('cancelled');else report('');break}if(e.type==='error')throw Error(e.code||'failed')}
+  try{const response=await api('generate',{mode,platform,lang,conversation_id:conversation,request_id:id,text,regenerate,general_question:publicChat,...(publicPayload.length?{public_attachments:publicPayload,public_attachment_consent:true}:{}),...(mediaIds.length?{attachment_ids:mediaIds,attachment_consent:true}:{})},controller.signal);
+   for await(const event of events(response.body)){
+    if(disposed)break;
+    if(event.type==='start'){
+     request.started=true;conversation=event.conversation_id;
+     if(stopRequested)api('cancel',{request_id:id}).catch(()=>{});
+    }
+    if(event.type==='queued'){announcement.textContent='';report('queued')}
+    if(event.type==='delta'){
+     if(!answer.content)report('');
+     answer.content+=event.text;delta+=event.text;
+     if(frame===null)frame=requestAnimationFrame(paintStream);
+    }
+    if(event.type==='done'){
+     done=true;status.balance=event.balance;
+     if(event.status==='cancelled'){announcement.textContent='';report('cancelled')}
+     else{report('');announcement.textContent=t('answerReady')}
+     break;
+    }
+    if(event.type==='error')throw Error(event.code||'failed');
+   }
    if(!done&&!disposed)throw Error('failed');
-  }catch(e){if(!disposed){if(!request.started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}if(request.started&&publicFiles.length&&!answer.content&&!stopRequested){files=oldFiles;textarea.value=oldText;renderFiles()}report(e.name==='AbortError'?'cancelled':e.message)}}
-  finally{answer.pending=false;if(!answer.content)rows=rows.filter(row=>row!==answer);cache.invalidate();clearTimeout(deadline);active=null;busy=false;stopRequested=false;if(!disposed){resizeComposer();renderRows('follow');syncControls();refreshStatus();menu?.refresh()}}
+  }catch(e){if(!disposed){announcement.textContent='';if(!request.started){rows=oldRows;textarea.value=oldText;files=mediaIds.length?oldFiles.filter(f=>!f.attachmentId):oldFiles;renderFiles()}else if(conversation){try{const d=await api('history',{conversation_id:conversation});rows=d.messages}catch{}}if(request.started&&publicFiles.length&&!answer.content&&!stopRequested){files=oldFiles;textarea.value=oldText;renderFiles()}report(e.name==='AbortError'?'cancelled':e.message)}}
+  finally{if(frame!==null)cancelAnimationFrame(frame);answer.pending=false;if(!answer.content)rows=rows.filter(row=>row!==answer);cache.invalidate();clearTimeout(deadline);active=null;busy=false;stopRequested=false;if(!disposed){resizeComposer();renderRows('follow');syncControls();refreshStatus();menu?.refresh()}}
  }
  async function stop(){
    if(!active||stopRequested)return;
@@ -552,7 +639,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  send.onclick=()=>busy?stop():sendQuestion(false);
  try{applyTheme(localStorage.getItem('yuristim.theme')||'system')}catch{applyTheme('system')}
  let syncFlight=false;
- const sync=()=>{if(disposed||busy||document.hidden||loadingThread||olderLoading||syncFlight)return;refreshStatus();if(service!=='ai')return;if(conversation){const id=conversation,version=epoch,after=rows.at(-1)?.id;syncFlight=true;api('history',{conversation_id:id,...(after?{after_id:String(after)}:{})}).then(d=>{if(!disposed&&!busy&&service==='ai'&&id===conversation&&version===epoch){if(after){if(d.messages.length){const known=new Set(rows.map(x=>String(x.id)));rows=[...rows,...d.messages.filter(x=>!known.has(String(x.id)))];renderRows('follow')}}else if(d.messages.length||rows.length){const first=d.messages[0]?.id;const earlier=first==null?[]:rows.filter(x=>x.id!=null&&BigInt(x.id)<BigInt(first));rows=[...earlier,...d.messages];if(!earlier.length)olderAvailable=d.messages.length===200;renderRows('follow')}}}).catch(()=>{}).finally(()=>{syncFlight=false})}};
+ const sync=()=>{if(disposed||busy||document.hidden||loadingThread||olderLoading||syncFlight)return;refreshStatus();if(service!=='ai'||messages.contains(document.activeElement))return;if(conversation){const id=conversation,version=epoch,after=rows.at(-1)?.id;syncFlight=true;api('history',{conversation_id:id,...(after?{after_id:String(after)}:{})}).then(d=>{if(!disposed&&!busy&&service==='ai'&&id===conversation&&version===epoch&&!messages.contains(document.activeElement)){if(after){if(d.messages.length){const known=new Set(rows.map(x=>String(x.id)));rows=[...rows,...d.messages.filter(x=>!known.has(String(x.id)))];renderRows('follow')}}else if(d.messages.length||rows.length){const first=d.messages[0]?.id;const earlier=first==null?[]:rows.filter(x=>x.id!=null&&BigInt(x.id)<BigInt(first));rows=[...earlier,...d.messages];if(!earlier.length)olderAvailable=d.messages.length===200;renderRows('follow')}}}).catch(()=>{}).finally(()=>{syncFlight=false})}};
  const timer=setInterval(sync,45000+Math.floor(Math.random()*15000));document.addEventListener('visibilitychange',sync);
  function openService(key){if(busy||disposed)return;stopAttachment();loadingThread=false;olderLoading=false;epoch++;disposeCampus?.();disposeCampus=null;service=key;servicePage.replaceChildren();report('');if(key==='campus'){disposeCampus=mountCampus(servicePage,{lang,api,onExit:()=>openService('ai')})}else if(key!=='ai'){const card=el('div','stage3-service-placeholder');const logo=el('img');logo.src='/logo.svg';logo.alt='';card.append(logo,el('h1','',menuText(lang,key)),el('p','',menuText(lang,'pending')),textBtn(menuText(lang,'return'),()=>openService('ai'),'chat-option chat-primary'));servicePage.append(card)}syncControls();menu?.relabel();if(key==='ai')renderRows()}
  bootstrapWorkspace();

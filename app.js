@@ -1,4 +1,3 @@
-import {mountChat} from './chat-ui.js';
 import {languages,words,errorCodes} from './i18n.js';
 import {normalizeUsername,validUsername,validPassword,nextProfileStep,previewConsentKey} from './auth-flow.js';
 const $=s=>document.querySelector(s),screen=$('#screen'),notice=$('#error'),back=$('#back'),languageBox=$('#languages');
@@ -7,6 +6,7 @@ const store={get(k){try{return sessionStorage.getItem(k)}catch{return null}},set
 let lang='uz';try{const saved=localStorage.getItem('yuristim.language');if(languages.includes(saved))lang=saved;else if(mini){const hinted=tg.initDataUnsafe?.user?.language_code?.slice(0,2);if(languages.includes(hinted))lang=hinted}}catch{}
 let session=null,busy=false,current=null,backAction=null,errorState=null,rendering=false,activeController=null,usernameTimer=null,checkSeq=0,navigationTimer=null;
 let disposeChat=null,refreshFlight=null,guideDialog=null;
+const workspaceAssets=new Map();
 let pendingOwner=store.get('yuristim.onboarding');
 const setPending=v=>{pendingOwner=v?(session?.user?.id||null):null;store.set('yuristim.onboarding',pendingOwner)};
 const t=k=>words[lang][k]||words.uz[k]||k;
@@ -37,6 +37,7 @@ function field(id,key,type='text',hint=''){return '<div class="field"><label for
 function render(kind,html,handlers={},previous=null,retry=null){
  if(guideDialog){guideDialog.close();guideDialog.remove();guideDialog=null;}
  if(disposeChat){disposeChat();disposeChat=null;}
+ screen.setAttribute('aria-live','polite');
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'?'center winter-loading':kind==='success'?'center':'');
  screen.innerHTML=html;screen.classList.toggle('auth-busy',busy);redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
@@ -116,7 +117,7 @@ async function loadProfile(retry=home){loading(false,retry);const p=await api('p
  if(step==='protect'){protect();return}
  if(step==='name'){setPending(true);nameScreen();return}
  if(step==='success'){await api('logout');save(null);setPending(false);success();return}
- if(step==='welcome'){welcome();return}
+ if(step==='welcome'){await welcome();return}
  throw fail('failed');
 }
 function nameScreen(){render('name','<div class="feature-icon">'+icon('user')+'</div>'+heading('nameTitle','nameSub',4)+'<form novalidate>'+field('name','name')+button('submit','finish')+'</form>',{submit:async()=>{const name=$('#name').value.trim();if(!name||name.length>100)throw fail('invalidName');await api('name',{name});await loadProfile(nameScreen)}})}
@@ -127,7 +128,29 @@ async function chatToken(){
  if(session.expires_at<=Date.now()/1000+60){try{await refreshSession()}catch(e){if(e.key==='expired'){credentials(false);setError('expired');throw Error('unauthorized')}throw Error(e.key||'unavailable')}}
  return session.access_token;
 }
-function welcome(){
+function workspaceAsset(url,stylesheet){
+ if(workspaceAssets.has(url))return workspaceAssets.get(url);
+ const asset=document.createElement(stylesheet?'link':'script');
+ if(stylesheet){asset.rel='stylesheet';asset.href=url}else asset.src=url;
+ const flight=new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('asset_timeout')),12000);
+  asset.onload=()=>{clearTimeout(timer);resolve()};
+  asset.onerror=()=>{clearTimeout(timer);reject(Error('asset_failed'))};
+  document.head.append(asset);
+ }).catch(error=>{asset.remove();workspaceAssets.delete(url);throw error});
+ workspaceAssets.set(url,flight);
+ return flight;
+}
+async function welcome(){
+ let mountChat;
+ try{
+  const math=Promise.all([
+   workspaceAsset('/katex/katex.min.css',true),
+   workspaceAsset('/katex/katex.min.js').then(()=>workspaceAsset('/katex/auto-render.min.js'))
+  ]).catch(()=>{});
+  [{mountChat}]=await Promise.all([import('./chat-ui.js'),workspaceAsset('/chat.css',true),math]);
+ }catch{throw fail('unavailable')}
+ if(!session)throw fail('expired');
  if(disposeChat){disposeChat();disposeChat=null;}
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
  disposeChat=mountChat({root:screen,token:chatToken,accountId:session?.user?.id,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onSessionExpired:()=>{save(null);setPending(false);credentials(false);setError('expired')},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});

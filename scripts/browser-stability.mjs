@@ -11,7 +11,7 @@ const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path==='/harness'){res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'");res.setHeader('Content-Type','text/html');return res.end('<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat.css"><div id="shell"><main id="screen"></main></div>')}
  const file=resolve(dist,'.'+path);if(!file.startsWith(dist+'/'))throw Error('path');
- const data=await readFile(file);res.setHeader('Content-Type',({'.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.css':'text/css','.svg':'image/svg+xml'})[extname(file)]||'application/octet-stream');res.end(data);
+ const data=await readFile(file);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.css':'text/css','.svg':'image/svg+xml'})[extname(file)]||'application/octet-stream');res.end(data);
  }catch{res.statusCode=404;res.end()}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
@@ -119,11 +119,13 @@ try{
   await input.fill('Synthetic follow-up.');
   await send.click();
   await page.getByRole('button',{name:'To‘xtatish',exact:true}).waitFor();
+  assert.equal(await page.locator('.chat-announcement').textContent(),'Yozmoqda…');
   await transcript.evaluate(el=>{el.scrollTop=120});
   const latest=page.getByRole('button',{name:'So‘nggi xabarga o‘tish'});
   await latest.waitFor();
   releaseReply();
   await transcript.getByText(reply,{exact:true}).waitFor();
+  assert.equal(await page.locator('.chat-announcement').textContent(),'Javob tayyor.');
   assert.equal(await transcript.evaluate(el=>el.scrollTop),120);
   await latest.click();
   assert.ok(await transcript.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop<=1));
@@ -212,5 +214,62 @@ try{
  });
  assert.ok(live.audio>0);assert.ok(live.states.includes('speaking'));assert.ok(live.states.includes('muted'));assert.equal(live.states.at(-1),'disconnected');assert.ok(live.stopped);assert.ok(live.seconds.length&&live.seconds.every(x=>x.active));assert.ok(live.calls.some(x=>x.state==='closed'));
  assert.deepEqual(failures,[]);
+ const authPage=await browser.newPage({viewport:{width:390,height:844}});
+ try{
+  const assets=[];
+  authPage.on('request',request=>assets.push(new URL(request.url()).pathname));
+  await authPage.route('https://telegram.org/js/telegram-web-app.js',route=>route.fulfill({contentType:'application/javascript',body:''}));
+  await authPage.addInitScript(()=>{
+   const schedule=window.setTimeout.bind(window);
+   window.setTimeout=(callback,delay,...args)=>schedule(callback,delay===15000?80:delay,...args);
+  });
+  await authPage.route('**/api/auth',route=>{
+   const body=route.request().postDataJSON();
+   if(body.action==='login')return route.fulfill({json:{session:{access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'11111111-1111-4111-8111-111111111111'}}}});
+   if(body.action==='profile')return route.fulfill({json:{...profile,id:'11111111-1111-4111-8111-111111111111',telegram_id:123,onboarding_completed:true}});
+   return route.fulfill({status:400,json:{code:'invalid_request'}});
+  });
+  let recovered=false;
+  await authPage.route('**/api/chat',async route=>{
+   const {action}=route.request().postDataJSON();
+   if(action==='bootstrap'&&!recovered){await new Promise(resolve=>setTimeout(resolve,200));return route.abort().catch(()=>{})}
+   if(action==='status'&&!recovered)return route.fulfill({json:{unexpected:true}});
+   if(action==='bootstrap')return route.fulfill({json:{profile,status,conversations:[]}});
+   if(action==='status')return route.fulfill({json:status});
+   return route.fulfill({json:{enabled:false}});
+  });
+  await authPage.goto(base+'/index.html');
+  await authPage.getByRole('button',{name:'Kirish',exact:true}).click();
+  assert.ok(!assets.some(path=>/\/(?:chat-ui\.js|chat\.css|katex\/)/.test(path)));
+  await authPage.locator('#username').fill('synthetic_test');
+  await authPage.locator('#password').fill('synthetic-password');
+  await authPage.locator('#submit').click();
+  const retry=authPage.getByRole('button',{name:'Qayta urinish',exact:true});
+  await retry.waitFor({state:'visible'});
+  assert.match(await authPage.locator('.chat-status').textContent(),/Chat holatini yuklab bo‘lmadi/);
+  assert.equal(await authPage.locator('#screen').getAttribute('aria-live'),null);
+  recovered=true;
+  await retry.click();
+  await authPage.locator('.chat-status').waitFor({state:'hidden'});
+  assert.ok(assets.includes('/chat-ui.js')&&assets.includes('/chat.css'));
+  assert.ok(await authPage.evaluate(()=>typeof window.renderMathInElement==='function'));
+ }finally{await authPage.close()}
+ const adminPage=await browser.newPage({viewport:{width:390,height:844}});
+ try{
+  let snapshots=0;
+  await adminPage.route('**/api/admin',route=>{
+   snapshots++;
+   if(snapshots===2)return route.fulfill({status:503,json:{error:'unavailable'}});
+   return route.fulfill({json:{total:26,matched:26,as_of:new Date().toISOString(),users:[{username:'synthetic_owner',display_name:'Synthetic owner'}]}});
+  });
+  await adminPage.goto(base+'/admin.html');
+  await adminPage.getByRole('heading',{name:'Synthetic owner',exact:true}).waitFor();
+  await adminPage.getByRole('button',{name:'Keyingi',exact:true}).click();
+  await adminPage.getByText('Xizmat vaqtincha mavjud emas.',{exact:true}).waitFor();
+  assert.equal(await adminPage.getByRole('heading',{name:'Synthetic owner',exact:true}).isVisible(),true);
+  const refreshed=adminPage.waitForRequest(r=>r.url().endsWith('/api/admin'));
+  await adminPage.getByRole('button',{name:'Yangilash',exact:true}).click();
+  assert.equal((await refreshed).postDataJSON().offset,0);
+ }finally{await adminPage.close()}
  console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}
