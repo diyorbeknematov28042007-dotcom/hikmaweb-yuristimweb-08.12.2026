@@ -1,3 +1,4 @@
+import {setTimeout as wait} from 'node:timers/promises';
 import {botThread,runGeneration} from './gateway.js';
 import {GatewayError} from './providers.js';
 
@@ -14,12 +15,28 @@ export function chunks(text,max=3500,cap=6,tail=''){
  if(rest&&tail)parts.push(tail);return parts;
 }
 async function linked(a,j){const q=await a.from('profiles').select('telegram_id,onboarding_completed').eq('id',j.user_id).maybeSingle();if(q.error)throw new GatewayError('database_error',503);return q.data?.onboarding_completed===true&&String(q.data.telegram_id)===String(j.telegram_id)}
-export async function deliverBotAnswer(a,j,text,fetcher=fetch){
+export async function deliverBotAnswer(a,j,text,fetcher=fetch,pause=wait){
  if(!process.env.TELEGRAM_BOT_TOKEN||!await linked(a,j))return 'skipped';
  const t=messages[j.lang]||messages.uz;
+ const url='https://api.telegram.org/bot'+process.env.TELEGRAM_BOT_TOKEN+'/sendMessage';
+ let canRetry=true;
  for(const part of chunks(text,3500,6,t.truncated)){
-  try{const res=await fetcher('https://api.telegram.org/bot'+process.env.TELEGRAM_BOT_TOKEN+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:j.telegram_id,text:part}),signal:AbortSignal.timeout(4000)});
-   if(!res.ok)return 'failed';const d=await res.json();if(d.ok!==true)return 'failed';
+  const body=JSON.stringify({chat_id:j.telegram_id,text:part});
+  const send=()=>fetcher(url,{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(4000)});
+  try{
+   let res=await send();
+   if(res.status===429&&canRetry){
+    const rejection=await res.json().catch(()=>null);
+    const seconds=rejection?.parameters?.retry_after;
+    if(rejection?.ok===false&&rejection.error_code===429&&Number.isInteger(seconds)&&seconds>=1&&seconds<=2){
+     canRetry=false;
+     await pause(seconds*1000);
+     res=await send();
+    }
+   }
+   if(res.status>=500)return 'unknown';
+   if(!res.ok)return 'failed';
+   if((await res.json()).ok!==true)return 'failed';
   }catch{return 'unknown'}
  }
  return 'sent';
