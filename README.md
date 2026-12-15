@@ -1,7 +1,7 @@
 # Yuristim — yagona huquqiy ekotizim
 
 **Asosiy texnik qo‘llanma va loyiha holati**  
-Yangilangan: **2026-12-14, Asia/Tashkent** · Stage 05 **OPEN** · Repository: [hikmaweb-yuristimweb-08.12.2026](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026)
+Yangilangan: **2026-12-15, Asia/Tashkent** · Versiya **1.1** · Stage 05 **OPEN** · Repository: [hikmaweb-yuristimweb-08.12.2026](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026)
 
 [Yuristim Website](https://yuristimweb.hikmaweb.uz) · Telegram Mini App · Telegram Bot
 
@@ -11,7 +11,14 @@ Eng yangi [14.12.2026 audit va release dalillari](docs/AUDIT-2026-12-14.md): Mul
 
 [Rasm va kredit bo‘yicha qo‘shimcha tekshiruv](docs/IMAGE-CREDIT-2026-12-14.md): katta telefon rasmini siqishdan oldingi 5 MB to‘sig‘i tuzatildi, HEIC/HEIF uchun mahalliy konvertatsiya qo‘shildi. Bu tekshiruv 0 kreditli tarixiy preview holatini hujjatlashtiradi.
 
-Bot CLI alohida `bot/package.json` va lockfileda mahkamlangan: `npm --prefix bot ci --ignore-scripts`, `npm --prefix bot run check`; production uchun `npm --prefix bot run deploy`, secretsiz branch preview uchun `npm --prefix bot run preview`. Preview production kalitlari va bazasini meros olmaydi; maxsus test resurslarisiz webhook 503 qaytaradi.
+## Versiya 1.1 — 15.12.2026
+
+- **Veb va Mini App**. Muloqot kodi va matematik formulalar resurslari hisobga kirilgach yuklanadi. Ulanish vaqtincha uzilganda qayta urinish mavjud. Administrator sahifasi qisqa ulanish xatosida oxirgi yuklangan ma’lumotni saqlaydi.
+- **Telegram Bot**. Savol navbatga yozilgach, Telegram’dagi «yozmoqda» belgisi webhook javobini ushlab turmaydi. Telegram qisqa vaqtga yuborishni cheklasa, tasdiqlangan rad javobidan keyin aynan o‘sha xabar bo‘lagi bir marta takrorlanadi. Yetkazish natijasi noaniq bo‘lsa, bot xabarni qayta yubormaydi. `/jobs` yuborish rad etilgani, bajarilmagani yoki tasdiqlanmaganini ko‘rsatadi. Tayyor javob uchun tarixga olib boradigan Mini App tugmasi chiqadi.
+- **Kreditlar**. Bepul AI provayderi bilan muvaffaqiyatli Muloqot javobi va Live Voice ulanish ruxsati uchun 2 kredit hisoblanadi. Mas’uliyat haqidagi bir martalik tasdiq saqlanadi. Har bir so‘rov uchun kreditni alohida tasdiqlash talab etilmaydi. Pullik provayder budjeti va Ish rejimi o‘chiq.
+- **Ishga chiqarish mezoni**. Reliz cheklangan pilotga mo‘ljallangan. Ommaviy ishga tushirishdan oldin real zaxira nusxasidan ajratilgan muhitda tiklash, jismoniy iPhone’da Safari va Telegram sinovi, kutilgan yuklama va limit holatlari tekshiriladi.
+
+Vercel veb, Mini App va API’ni bir Git commitidan quradi. Telegram webhook, navbat va cron alohida Cloudflare Worker’da ishlaydi. Vercel’da production commit SHA’sini, Cloudflare’da esa faol Worker versiyasini tekshiring. Worker uchun `npm --prefix bot ci --ignore-scripts`, `npm --prefix bot run check` va `npm --prefix bot run deploy` buyruqlari mavjud. Branch preview o‘z test resurslari bilan ishlaydi.
 
 ## 1. Mahsulot va maqsad
 
@@ -33,22 +40,20 @@ Muloqot (chat) — kundalik huquqiy savollar; Ish (work) — murakkab tahlil, hu
 | Element | Oxirgi tasdiqlangan holat |
 |---|---|
 | Asosiy branch | main |
-| Oxirgi ilova kodi (README yangilanishidan oldin) | [2e599e79e10460ca55415becef4fed5c61c0c541](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026/commit/2e599e79e10460ca55415becef4fed5c61c0c541) |
-| Shu kod CI | [#337 / run 49037303436](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026/actions/runs/49037303436) SUCCESS |
-| Amaldagi production domeni | https://yuristimweb.vercel.app |
-| Oxirgi tekshirilgan production ilova SHA | 9fde0edaf400f4881296eddcd310edc378847689 — READY |
-| Vercel bloklovchi holat | 2026-12-13: qo‘lda yangi production deployment so‘rovi HTTP 402, api-deployments-free-per-day (100 ta/kun), Retry-After 86400 soniya |
-| Database | Supabase Yuristimweb, oxirgi qo‘llangan schema 044 |
+| Ilova kodi va CI | [main commitlari](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026/commits/main/) · [GitHub Actions](https://github.com/diyorbeknematov28042007-dotcom/hikmaweb-yuristimweb-08.12.2026/actions) |
+| Amaldagi production domenlari | [Yuristim](https://yuristimweb.hikmaweb.uz) · [Vercel domeni](https://yuristimweb.vercel.app) |
+| Vercel deployment | [Production holati va Git SHA](https://vercel.com/diyorbeks-projects-e1b140f4/yuristimweb/deployments) |
+| Database | Supabase Yuristimweb. Sxema va amaldagi migratsiyalar Supabase’da tekshiriladi. |
 | Stage 05 | Texnik ishlar rivojlangan, yakuniy release gate ochiq |
 
 **Owner Design Update 01 — Winter Edition dizayn ishlarini tasdiqlagan.** Bu README yozilishi yangi funksiyani yoqish, pullik tarif, migration, maxfiy kalit rotatsiyasi yoki qo‘lda deployment uchun ruxsat emas. Git integratsiyasi README commitlari uchun ham avtomatik build boshlashi mumkin. Limitni chetlab o‘tmang; qayta urinishdan avval yangi SHA bo‘yicha mavjud deploymentni tekshiring. Limitning Toshkent yarim tunida yangilanishi tasdiqlanmagan.
 
-### Oxirgi o‘zgarishlar (05.20 dan keyin)
+### Tarixiy o‘zgarishlar (05.20 dan keyin)
 - PR #1: Work ijro xatolari, kredit rezervidan oldingi validatsiya va bekor qilish vaqtida ma'lum token sarfini saqlash.
 - PR #2: Work uchun manba va recovery inventari. Mahalliy manba lookup qismi keyingi Owner qarori bilan bekor qilingan.
 - PR #3: faqat jonli rasmiy manbalar siyosati; eski legal_sources jadvalidan generation yo‘llarida foydalanish olib tashlangan.
 - PR #4: aniq kodeks/modda savollarini Lex.uz dan bevosita olish adapteri; production kodi READY, ammo real Lex.uz fetch va provider javobi hali end-to-end tasdiqlanmagan.
-- PR #5: bepul rejimdagi rozilik har so‘rovda emas, hisob va browser sessiyasi doirasida bir marta; uchta zumrad nuqta va streaming kursor; muntazam «men huquqshunos emasman» iborasini takrorlamaslik. GitHub CI o‘tgan, production deploy oxirgi tekshiruvda mavjud emas. iPhone/Mini App vizual testi kutilmoqda.
+- PR #5: bepul rejim uchun bir martalik tasdiq, uchta zumrad nuqta va streaming kursori kiritilgan. Jismoniy iPhone va Mini App sinovi hali kutilmoqda.
 
 ## 3. Texnologiyalar va arxitektura
 
@@ -341,7 +346,7 @@ Sintetik testlar: 24 parallel create, 32 parallel claim PostgreSQL CI; 34 accoun
 
 ## 16. Keyingi ishlar — faqat Owner davom etishni so‘raganda
 
-1. Deployment quota tiklanganda latest tested application ni production ga bir marta chiqaring; PR #5 popup/typing va aniq Lex.uz savolini real qurilmada tekshiring.
+1. Production’dagi aniq commitni qayd eting. Jismoniy iPhone’da Safari va Telegram Mini App orqali kirish, rasm, ovoz va manbaga havolali javobni sinang. Botda `/start`, `/jobs`, `/stop` va javob yetkazilishini tasdiqlang.
 2. To‘liq rasmiy saytlar bo‘yicha live search adapteri, domen/redirect allowlist, haqiqiy matn/amaldagi tahrir va aniq claim/citation validation. No local corpus, no sensitive query leak.
 3. Work run create + explicit credit ceiling atomic contract, owner-scoped status/cancel UI, trusted scheduler, interrupted paid accounting recovery; default disabled. Approved paid privacy, pricing, provider budget va real testdan keyin.
 4. Real encrypted backup/restore, approved deletion/retention processor, coordinated key rotation va leaked-password protection.

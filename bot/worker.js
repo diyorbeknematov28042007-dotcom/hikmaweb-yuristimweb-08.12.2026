@@ -29,6 +29,11 @@ export async function writeBotPreference(env,id,change,now=Date.now()){
 const settingsMenu=(u,t,url,consent)=>({inline_keyboard:[[{text:u.language,callback_data:'settings:language'},{text:u.privacy,callback_data:'settings:privacy'}],[{text:t.balance,callback_data:'balance'},{text:u.history,callback_data:'logins'}],[{text:u.linked,web_app:{url}}],[{text:u.back,callback_data:'menu'}]]});
 const languageMenu=u=>({inline_keyboard:[[{text:"O‘zbekcha",callback_data:'lang:uz'},{text:'Русский',callback_data:'lang:ru'},{text:'English',callback_data:'lang:en'}],[{text:u.settings,callback_data:'settings'}]]});
 const NOTICE_VERSION='free_ai_notice_v2';
+const jobDeliveryLabels={
+ uz:{failed:'Telegram yetkazishni rad etdi',skipped:'Yuborilmadi',history:'Javobni Yuristim suhbatlar tarixidan oching'},
+ ru:{failed:'Telegram отклонил доставку',skipped:'Не отправлено',history:'Откройте ответ в истории Yuristim'},
+ en:{failed:'Telegram rejected delivery',skipped:'Not sent',history:'Open the answer in your Yuristim history'},
+};
 const sharedNoticeWords={
  uz:{notice:'Yuristim AI xato qilishi mumkin. Shaxsiy yoki maxfiy ma’lumotlarni yubormang. Google bepul xizmatidagi savol va javoblardan xizmatlarini yaxshilashda foydalanishi mumkin.',agree:'Tushundim',details:'Batafsil',resend:'Tasdiqlagach, savolingizni qayta yuboring.',consented:'Tushundim tasdig‘i saqlandi. Endi savolingizni yozing.',revoked:'Tasdiq bekor qilindi.',unavailable:'Tasdiqlash xizmati vaqtincha mavjud emas. Keyinroq qayta urinib ko‘ring.'},
  ru:{notice:'Yuristim AI может ошибаться. Не отправляйте личные или конфиденциальные данные. Google может использовать запросы и ответы бесплатного сервиса для его улучшения.',agree:'Понятно',details:'Подробнее',resend:'После подтверждения отправьте вопрос снова.',consented:'Подтверждение сохранено. Напишите свой вопрос.',revoked:'Подтверждение отозвано.',unavailable:'Подтверждение временно недоступно. Попробуйте позже.'},
@@ -65,7 +70,10 @@ export default {async scheduled(event,env,ctx){
  const reply=(text,reply_markup)=>telegram(env,'sendMessage',{chat_id,text,...(reply_markup?{reply_markup}:{})});
  const input=callback?'':typeof m.text==='string'?m.text.trim():'',command=input.split(/\s+/)[0].split('@')[0].toLowerCase(),action=callback?.data;
  let accepted=false;
- if(callback)await telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
+ if(callback){
+  const acknowledgement=telegram(env,'answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>false);
+  if(ctx?.waitUntil)ctx.waitUntil(acknowledgement);else await acknowledgement;
+ }
  try{
  // Telegram write access is not a registration, subscription or AI question.
  if(!callback&&m.write_access_allowed){return new Response('OK')}
@@ -111,8 +119,11 @@ export default {async scheduled(event,env,ctx){
  if(command==='/jobs'){
   const d=await backend(env,'/api/chat',{action:'bot_jobs',telegram_id:from.id});
   if(!d.ok){await reply(t.error);return new Response('OK')}
-  const lines=(d.data.jobs||[]).map(j=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(j.created_at))+' · '+(j.error_code==='cancelled'?({uz:'Bekor qilindi',ru:'Отменено',en:'Cancelled'}[lang]):j.cancel_requested&&j.state==='running'?({uz:'To‘xtatilmoqda',ru:'Остановка',en:'Stopping'}[lang]):j.state==='queued'?u.waiting:t[j.state]||t.error)+' · '+(j.delivery==='sent'?t.deliverySent:j.delivery==='pending'?t.deliveryPending:t.deliveryUncertain));
-  await reply(t.jobs+'\n\n'+(lines.join('\n')||t.none));return new Response('OK');
+  const labels={sent:t.deliverySent,pending:t.deliveryPending,unknown:t.deliveryUncertain,...jobDeliveryLabels[lang]};
+  const jobs=d.data.jobs||[];
+  const lines=jobs.map(j=>new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(j.created_at))+' · '+(j.error_code==='cancelled'?({uz:'Bekor qilindi',ru:'Отменено',en:'Cancelled'}[lang]):j.cancel_requested&&j.state==='running'?({uz:'To‘xtatilmoqda',ru:'Остановка',en:'Stopping'}[lang]):j.state==='queued'?u.waiting:t[j.state]||t.error)+' · '+(labels[j.delivery]||t.deliveryUncertain));
+  const showHistory=jobs.some(j=>j.state==='completed'&&['failed','unknown','skipped'].includes(j.delivery));
+  await reply(t.jobs+'\n\n'+(lines.join('\n')||t.none)+(showHistory?'\n\n'+labels.history:''),showHistory?{inline_keyboard:[[{text:t.open,web_app:{url:env.APP_URL}}]]}:undefined);return new Response('OK');
  }
  if(command==='/logins'||action==='logins'){
   const d=await backend(env,'/api/chat',{action:'bot_logins',telegram_id:from.id});
@@ -144,8 +155,8 @@ export default {async scheduled(event,env,ctx){
    // The DB job is committed before sending the wake-up. Cron remains a fallback.
    const wake=env.BOT_WAKEUP?env.BOT_WAKEUP.send({type:'bot_drain_v1'}).then(()=>true).catch(()=>false):Promise.resolve(false);
    const typing=telegram(env,'sendChatAction',{chat_id,action:'typing'}).catch(()=>false);
-   const [fast]=await Promise.all([wake,typing]);
-   if(fast)return new Response('OK');
+   if(ctx?.waitUntil)ctx.waitUntil(typing);else await typing;
+   if(await wake)return new Response('OK');
   }
   await reply(accepted?u.busyWait:queued.data.state==='busy'?t.busy:queued.data.state==='full'?t.full:queued.data.state==='private'?u.notice:t.error);
   return new Response('OK');

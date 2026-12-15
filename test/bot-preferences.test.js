@@ -116,3 +116,47 @@ test('Telegram write permission service updates are not AI questions or media me
   const res=await worker.fetch(req,f.env);assert.equal(res.status,200);assert.equal(f.calls.length,0);
  }finally{globalThis.fetch=original}
 });
+
+test('accepted bot questions and callbacks respond without waiting for Telegram indicators',async()=>{
+ const f=fixture(),original=globalThis.fetch;
+ const pending=[],indicators=[];
+ f.env.BOT_WAKEUP={send:async()=>{}};
+ globalThis.fetch=async(url,opts)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/sendChatAction')||path.endsWith('/answerCallbackQuery')){
+   return new Promise(resolve=>indicators.push(()=>resolve(Response.json({ok:true}))));
+  }
+  return f.fetcher(url,opts);
+ };
+ const ctx={waitUntil:promise=>pending.push(promise)};
+ let timer;
+ try{
+  const responses=await Promise.race([
+   Promise.all([worker.fetch(f.make('/ask General rules?'),f.env,ctx),worker.fetch(f.make('','menu'),f.env,ctx)]),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Webhook waited on an indicator')),1000)}),
+  ]);
+  assert.deepEqual(responses.map(response=>response.status),[200,200]);
+  assert.equal(pending.length,2);
+  assert.equal(indicators.length,2);
+  assert.equal(f.calls.filter(c=>c.path.endsWith('/sendMessage')).length,1);
+ }finally{clearTimeout(timer);indicators.forEach(resolve=>resolve());await Promise.all(pending);globalThis.fetch=original}
+});
+
+test('jobs distinguish delivery outcomes and link to saved answers',async()=>{
+ const f=fixture(),original=globalThis.fetch;
+ globalThis.fetch=async(url,opts)=>{
+  if(JSON.parse(opts.body).action==='bot_jobs'){
+   return Response.json({jobs:['failed','skipped','unknown'].map(delivery=>({created_at:'2026-12-15T00:00:00Z',state:'completed',delivery}))});
+  }
+  return f.fetcher(url,opts);
+ };
+ try{
+  assert.equal((await worker.fetch(f.make('/jobs'),f.env)).status,200);
+  const reply=f.calls.find(c=>c.path.endsWith('/sendMessage')).d;
+  assert.match(reply.text,/Telegram yetkazishni rad etdi/);
+  assert.match(reply.text,/Yuborilmadi/);
+  assert.match(reply.text,/Yetkazish tasdiqlanmadi/);
+  assert.match(reply.text,/suhbatlar tarixidan/);
+  assert.equal(reply.reply_markup.inline_keyboard[0][0].web_app.url,f.env.APP_URL);
+ }finally{globalThis.fetch=original}
+});
