@@ -6,7 +6,7 @@ en:{search:'Search chats',comingSoon:'Coming soon',new:'New chat',ai:'Yuristim A
 };
 export const menuText=(lang,key)=>(L[lang]||L.uz)[key]||key;
 export const serviceKeys=['ai','lawyer','research','services','campus'];
-const upcomingServices=new Set(['lawyer','research','services']);
+const upcomingServices=new Set(['lawyer','research']);
 const icons={new:'M12 20H5V5h10m-3 11 8-8-3-3-8 8v3z',ai:'M21 11a8 8 0 0 1-8 8H4l2-5a8 8 0 1 1 15-3z',lawyer:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m13-17a4 4 0 0 1 0 8m6 9v-2a4 4 0 0 0-3-4M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',research:'M12 7v14M3 4c4-1 7 0 9 3 2-3 5-4 9-3v14c-4-1-7 0-9 3-2-3-5-4-9-3z',services:'M5 3h14v18H5zM8 7h8M8 11h1m6 0h1m-8 4h1m6 0h1m-8 3h8',campus:'m2 9 10-5 10 5-10 5zM6 11v6c4 3 8 3 12 0v-6M22 9v7',close:'M6 6l12 12M18 6 6 18',archive:'M4 4h16v4H4zM6 8v12h12V8m-9 4h6',search:'M15 15l5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z'};
 export function historyGroup(row,now=new Date()){
  if(row.pinned_at&&!row.archived_at)return 'pinned';
