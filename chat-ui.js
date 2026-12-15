@@ -205,6 +205,11 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   ru:{error:'Не удалось подключиться. Попробуйте снова или задайте вопрос в чате.',permission:'Разрешите доступ к микрофону в настройках браузера и подключитесь снова.',inProgress:'Предыдущий сеанс ещё закрывается. Повторите подключение чуть позже.',capacity:'Все голосовые подключения заняты. Повторите позже.',disconnected:'Голосовое соединение прервано.',microphoneEnded:'Микрофон отключён или доступ к нему потерян.'},
   en:{error:'Could not connect. Reconnect or ask your question in chat.',permission:'Allow microphone access in your browser settings and reconnect.',inProgress:'Your previous voice session is still closing. Try reconnecting shortly.',capacity:'All voice connections are in use. Try again shortly.',disconnected:'The voice connection dropped.',microphoneEnded:'The microphone was disconnected or access was lost.'}
  };
+ const voicePlaybackLabels={
+  uz:{speaking:'Yuristim javob beryapti. Mikrofon pauzada.',skip:'Javobni o‘tkazish',skipping:'Javob yakunlanishi kutilmoqda…'},
+  ru:{speaking:'Yuristim отвечает. Микрофон на паузе.',skip:'Пропустить ответ',skipping:'Завершаем ответ…'},
+  en:{speaking:'Yuristim is speaking. Microphone paused.',skip:'Skip answer',skipping:'Waiting for the response to finish…'}
+ };
  const liveNoticeWords={
  uz:{heading:'Muhim ma’lumot',copy:'Ovoz Google Gemini xizmatiga yuboriladi va bepul xizmatni yaxshilashda ishlatilishi mumkin. Shaxsiy yoki maxfiy ma’lumot aytmang. Ovoz va transkripsiya Yuristim tarixida saqlanmaydi. Suhbat 2 daqiqagacha.',accept:'Tushundim',details:'Batafsil',cancel:'Bekor qilish',start:'Boshlash',revoke:'Ovozli suhbat roziligini bekor qilish',revoked:'Ovozli suhbat roziligi bekor qilindi.'},
  ru:{heading:'Важная информация',copy:'Аудио передаётся Google Gemini и может использоваться для улучшения бесплатного сервиса. Не сообщайте личные или конфиденциальные данные. Аудио и расшифровка не сохраняются в истории Yuristim. До 2 минут.',accept:'Понятно',details:'Подробнее',cancel:'Отмена',start:'Начать',revoke:'Отозвать согласие на голосовой диалог',revoked:'Согласие на голосовой диалог отозвано.'},
@@ -219,7 +224,7 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
  async function openLiveVoice(){
   if(disposed||busy||mode!=='chat'||service!=='ai'||archivedThread||loadingThread||dialog.open||noticeDialog.open||liveDialog.open)return;
   if(!supportedLive()){report('unsupported');return}
-  const l={...liveLabels[lang],...voiceUI[lang],...voiceFailureLabels[lang],insufficient_credits:t('insufficient_credits')},w=liveNoticeWords[lang]||liveNoticeWords.uz;
+  const l={...liveLabels[lang],...voiceUI[lang],...voicePlaybackLabels[lang],...voiceFailureLabels[lang],insufficient_credits:t('insufficient_credits')},w=liveNoticeWords[lang]||liveNoticeWords.uz;
   // Do not await a network request on the usual path: iOS needs the user's tap to resume audio.
   const instant=liveAllowed&&liveNoticeKnown&&Date.now()-liveCheckedAt<300000;
   if(!instant&&!(await refreshLiveCapability(true))){if(!disposed)error.textContent=l.unavailable;return}
@@ -244,13 +249,16 @@ export function mountChat({root,token,accountId,onLogout,lang:initialLang,platfo
   const mute=control('voiceMic',l.mute,()=>{if(!session)return;const off=session.toggleMute();mute.innerHTML=svg(off?'voiceMicOff':'voiceMic');mute.setAttribute('aria-pressed',String(off));mute.setAttribute('aria-label',off?l.unmute:l.mute);mute.title=off?l.unmute:l.mute});
   const cc=control('captions',l.captions,()=>{captionOn=!captionOn;cc.setAttribute('aria-pressed',String(captionOn));transcript.hidden=!captionOn;if(captionOn)transcript.scrollTop=transcript.scrollHeight});
   const stop=control('phoneOff',l.stop,end,'live-owl-end');mute.disabled=true;mute.setAttribute('aria-pressed','false');cc.setAttribute('aria-pressed','false');
-  bar.append(mute,cc,stop);footer.append(start,bar);liveDialog.append(head,center,transcript,footer,consent);
+  const skip=textBtn(l.skip,()=>session?.skipReply(),'chat-option live-owl-start');skip.hidden=true;
+  bar.append(mute,cc,stop);footer.append(start,skip,bar);liveDialog.append(head,center,transcript,footer,consent);
   function showConsent(){
    liveAcknowledged=false;consent.hidden=false;bar.hidden=true;start.hidden=true;seconds.hidden=true;state.textContent='';accept.focus({preventScroll:true});
   }
   function updateState(k){
    if(ended)return;state.textContent=l[k]||l.error;orb.dataset.state=k;
-   mute.disabled=!['listening','thinking','speaking','muted'].includes(k);
+   mute.disabled=!['listening','thinking','speaking','skipping','muted'].includes(k);
+   if(k!=='speaking'&&document.activeElement===skip)(mute.disabled?stop:mute).focus({preventScroll:true});
+   skip.hidden=k!=='speaking';
    if(['stopped','expired','error','permission','limit','providerLimit','unavailable','consent','inProgress','capacity','disconnected','microphoneEnded','insufficient_credits'].includes(k)){
     session=null;liveSession=null;seconds.hidden=true;mute.disabled=true;mute.setAttribute('aria-pressed','false');mute.innerHTML=svg('voiceMic');mute.setAttribute('aria-label',l.mute);mute.title=l.mute;orb.style.setProperty('--voice-level','0');
     if(k==='consent'){showConsent();consentError.textContent=l.unavailable;return}
