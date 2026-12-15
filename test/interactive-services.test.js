@@ -60,3 +60,13 @@ test('guidance rejects unknown categories; numeric validation rejects blanks and
  for(const amount of ['',null,NaN,Infinity,-1,'1e99'])assert.throws(()=>c('bhm',{direction:'units',amount}));
  assert.throws(()=>c('bhm',{direction:'units',amount:1e12}));
 });
+
+test('amortization reconciles principal and final balance',async()=>{
+ const {mortgageSchedule}=await import('../interactive-engine.js');
+ for(const rate of [0,18,100]){
+ const r=mortgageSchedule({price:100000000,down:20000000,months:120,rate});
+ assert.equal(r.rows.at(-1).balance,0);
+ assert.equal(r.rows.reduce((s,x)=>s+x.principal,0),80000000);
+ assert.equal(r.total,80000000+r.interest);
+ }
+});
