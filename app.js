@@ -13,10 +13,7 @@ const t=k=>words[lang][k]||words.uz[k]||k;
 const save=s=>{if(!s||session?.user?.id!==s.user?.id)store.set(previewConsentKey,null);session=s;store.set('yuristim.session',s?JSON.stringify(s):null)};
 const iconPaths={
  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
- globe:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2"/>',
- at:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
- lock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
  eye:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
  eyeOff:'<path d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M6.1 6.1C3.5 8 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M10 5.2c.6-.1 1.3-.2 2-.2 6.4 0 10 7 10 7s-.8 1.6-2.2 3.1"/>',
  shield:'<path d="M12 22c5-2 9-5.5 9-12V5l-9-3-9 3v5c0 6.5 4 10 9 12Z"/><path d="m9 12 2 2 4-4"/>',
@@ -27,18 +24,18 @@ const iconPaths={
 function icon(name){if(name==='telegram')return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#229ED9"/><path fill="#fff" d="M5.2 11.2 17.7 6.4c.6-.2 1 .2.8.9l-2.1 10c-.1.7-.6.8-1.2.5l-3.3-2.5-1.6 1.6c-.2.2-.4.3-.6.3l.2-3.5 6.4-5.7c.3-.3-.1-.4-.4-.2l-7.9 5-3.3-1c-.7-.2-.7-.5.5-.9Z"/></svg>';return '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[name]||'')+'</svg>'}
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setError(key,suffix=''){errorState=key?{key,suffix}:null;notice.textContent=key?t(key)+(suffix?' ('+suffix+')':''):''}
-function redrawHeader(){document.documentElement.lang=lang;languageBox.innerHTML=icon('globe')+languages.map(l=>'<button type="button" data-lang="'+l+'" aria-pressed="'+(l===lang)+'" '+(busy||current?.kind==='loading'?'disabled':'')+'>'+l.toUpperCase()+'</button>').join('');languageBox.setAttribute('aria-label',t('language'));back.innerHTML=icon('back');back.setAttribute('aria-label',t('back'));back.hidden=!backAction;back.disabled=busy;}
+function redrawHeader(){document.documentElement.lang=lang;languageBox.innerHTML=languages.map(l=>'<button type="button" data-lang="'+l+'" aria-pressed="'+(l===lang)+'" '+(busy||current?.kind==='loading'?'disabled':'')+'>'+l.toUpperCase()+'</button>').join('');languageBox.setAttribute('aria-label',t('language'));back.innerHTML=icon('back');back.setAttribute('aria-label',t('back'));back.hidden=!backAction;back.disabled=busy;}
 function setBusy(v){busy=v;screen.classList.toggle('auth-busy',v&&current?.kind!=='chat');if(current?.kind==='chat')return;redrawHeader();screen.querySelectorAll('button,input').forEach(x=>x.disabled=v)}
 function action(fn){return async e=>{e?.preventDefault();if(busy)return;setError(null);setBusy(true);try{await fn()}catch(err){if(current?.kind==='loading'&&current.retry){const recovery=current.retry;recovery()}setError(err?.key||'failed',err?.suffix||'')}finally{setBusy(false)}}}
 function fail(key,suffix){const e=new Error(key);e.key=key;e.suffix=suffix;return e}
 function button(id,key,type='primary',symbol=''){return '<button type="'+(id==='submit'?'submit':'button')+'" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
 function heading(title,subtitle,step=0){return (step?'<p class="step">'+t('step')+' '+step+' / 4</p><div class="steps" aria-hidden="true">'+[1,2,3,4].map(i=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+'</div>':'')+'<div class="heading"><h2>'+escape(t(title))+'</h2>'+(subtitle?'<p>'+escape(t(subtitle))+'</p>':'')+'</div>'}
-function field(id,key,type='text',hint=''){return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap">'+icon(type==='password'?'lock':id==='username'?'at':'user')+'<input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(hint?'<p class="hint" id="'+id+'Hint">'+escape(t(hint))+'</p>':'')+'</div>'}
+function field(id,key,type='text',hint=''){return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap"><input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(hint?'<p class="hint" id="'+id+'Hint">'+escape(t(hint))+'</p>':'')+'</div>'}
 function render(kind,html,handlers={},previous=null,retry=null){
  if(guideDialog){guideDialog.close();guideDialog.remove();guideDialog=null;}
  if(disposeChat){disposeChat();disposeChat=null;}
  screen.setAttribute('aria-live','polite');
- clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'?'center winter-loading':kind==='success'?'center':'');
+ clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind,retry};backAction=previous;screen.className='screen '+(kind==='home'?'home':kind==='loading'?'center auth-loading':kind==='success'?'center':'');
  screen.innerHTML=html;screen.classList.toggle('auth-busy',busy);redrawHeader();if(!rendering)setError(null);screen.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{const input=document.getElementById(b.dataset.eye);const visible=input.type==='password';input.type=visible?'text':'password';b.innerHTML=icon(visible?'eyeOff':'eye');b.setAttribute('aria-label',t(visible?'hide':'show'))}));
  for(const [id,fn] of Object.entries(handlers)){const el=document.getElementById(id);if(el)el.addEventListener('click',action(fn))}
  screen.querySelector('form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('submit')?.click()});
@@ -123,15 +120,8 @@ function guide(link){
  d.querySelector('#understood').onclick=()=>{close();action(()=>beginTelegram(link))()};
  document.body.append(d);guideDialog=d;d.showModal();d.querySelector('h2').focus({preventScroll:true});
 }
-function winterArt(wait){
- const snow='<g stroke="#71BBA3" stroke-width="1.5" stroke-linecap="round" opacity=".8"><path d="M18 36h14m-7-7v14m-5-12 10 10m0-10L20 41M145 22h12m-6-6v12m-4-10 8 8m0-8-8 8M146 101h12m-6-6v12"/></g>';
- const face='<g fill="#16392E"><circle cx="80" cy="55" r="2.6"/><circle cx="96" cy="55" r="2.6"/></g><path d="M80 68q8 6 16 0" fill="none" stroke="#54766A" stroke-width="2" stroke-linecap="round"/>';
- const snowman='<ellipse cx="88" cy="152" rx="51" ry="7" fill="#00865F" opacity=".13"/><g class="winter-character"><path d="M59 102 31 76m0 0-11-2m11 2-3-13m89 39 28-26m0 0 11-2m-11 2 3-13" stroke="#876C54" fill="none" stroke-width="3" stroke-linecap="round"/><circle cx="88" cy="113" r="37" fill="#FFFFFF" stroke="#B3DBCE" stroke-width="1.5"/><circle cx="88" cy="59" r="29" fill="#FFFFFF" stroke="#B3DBCE" stroke-width="1.5"/><path d="M59 39q0-34 29-34t29 34" fill="#00865F"/><rect x="55" y="34" width="66" height="11" rx="5" fill="#005C40"/><circle cx="88" cy="8" r="7" fill="#DDF5E9"/>'+face+'<path d="m88 60 15 4-15 3Z" fill="#E9A04B"/><path d="M62 83q26 14 52 0" stroke="#00865F" stroke-width="12" fill="none" stroke-linecap="round"/><path class="winter-scarf" d="m105 90 6 34" stroke="#005C40" stroke-width="11" stroke-linecap="round"/><g fill="#005C40"><circle cx="88" cy="110" r="3"/><circle cx="88" cy="123" r="3"/><circle cx="88" cy="136" r="3"/></g></g>';
- const person='<ellipse cx="88" cy="152" rx="48" ry="7" fill="#00865F" opacity=".13"/><g class="winter-character"><path d="M41 150v-39q0-24 30-29h34q30 5 30 29v39Z" fill="#00865F"/><circle cx="88" cy="55" r="31" fill="#F1CEAE"/><path d="M55 45Q54 9 88 9t33 36" fill="#005C40"/><rect x="53" y="34" width="70" height="13" rx="6" fill="#00865F"/><circle cx="88" cy="9" r="9" fill="#DDF5E9"/>'+face+'<path d="M63 86q25 8 50 0" fill="none" stroke="#DDF5E9" stroke-width="13" stroke-linecap="round"/><path class="winter-scarf" d="m105 92 5 37" stroke="#DDF5E9" stroke-width="12" stroke-linecap="round"/><path d="M88 101v48" stroke="#005C40" stroke-width="2"/><g class="winter-mittens" fill="#B8E6D3"><rect x="49" y="115" width="32" height="20" rx="10" transform="rotate(13 65 125)"/><rect x="95" y="115" width="32" height="20" rx="10" transform="rotate(-13 111 125)"/></g></g>';
- return '<svg class="winter-art" viewBox="0 0 176 166" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'+snow+(wait?snowman:person)+'</svg>';
-}
 function loading(wait,retry){
- render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="winter-loading-art">'+winterArt(wait)+'</div><div class="winter-dots" role="status" aria-label="'+escape(t('loading'))+'"><i></i><i></i><i></i></div>',{},null,retry);
+ render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="auth-loading-dots" aria-hidden="true"><i></i><i></i><i></i></div>',{},null,retry);
 }
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
@@ -237,11 +227,13 @@ function mountSeasonalSnow(){
  const range=(a,b)=>a+Math.random()*(b-a);
  function stop(){animations.forEach(a=>a.cancel());animations=[];layer.replaceChildren();sizeKey=''}
  function refresh(){
-  if(motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
+  const month=new Date().getMonth();
+  const winter=month===11||month<=1;
+  if(!winter||!screen.classList.contains('home')||screen.classList.contains('auth-busy')||motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
   const key=Math.round(w/25)+':'+Math.round(h/25);
   if(key===sizeKey)return;stop();sizeKey=key;
-  const count=Math.min(36,Math.max(14,Math.round(w*h/13000)));
+  const count=Math.min(18,Math.max(8,Math.round(w*h/23000)));
   for(let i=0;i<count;i++){
    const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
    const side=i%4===0;
@@ -259,6 +251,7 @@ function mountSeasonalSnow(){
   if(document.hidden)animations.forEach(a=>a.pause());
  }
  refresh();
+ new MutationObserver(refresh).observe(screen,{attributes:true,attributeFilter:['class']});
  if(typeof ResizeObserver==='function'){new ResizeObserver(refresh).observe(layer)}else window.addEventListener('resize',refresh);
  motion.addEventListener?.('change',refresh);
  document.addEventListener('visibilitychange',()=>{animations.forEach(a=>document.hidden?a.pause():a.play())});
