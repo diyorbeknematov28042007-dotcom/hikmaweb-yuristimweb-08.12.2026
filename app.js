@@ -55,19 +55,37 @@ async function request(path,options={},fallback='failed'){
  catch(e){if(e.name==='AbortError')throw fail('timeout');if(e.key)throw e;throw fail(fallback)}finally{clearTimeout(timer);if(activeController===controller)activeController=null}
 }
 async function api(act,body={}){
- if(session&&!['refresh','login','register','username_available','telegram_login','mini_resume'].includes(act)){
+ if(session&&!['refresh','login','register','username_available','telegram_login','telegram_signup','mini_resume'].includes(act)){
   if(session.yuristim_expires_at&&session.yuristim_expires_at<=Date.now()/1000){save(null);throw fail('expired')}
   if(session.expires_at<=Date.now()/1000+30)await refreshSession();
  }
- body={...body,platform:mini?'mini':'web',...(mini&&['register','login','telegram_login','mini_resume'].includes(act)?{initData:tg.initData}:{})};
- const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',refresh:'unavailable'})[act]||'failed';
+ body={...body,platform:mini?'mini':'web',...(mini&&['register','login','telegram_login','telegram_signup','mini_resume'].includes(act)?{initData:tg.initData}:{})};
+ const fallback=({login:'invalidLogin',register:'registerFailed',link_mini:'linkFailed',telegram_login:'tgFailed',telegram_signup:'tgFailed',refresh:'unavailable'})[act]||'failed';
  return request('/api/auth',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action:act,...body})},fallback)
 }
 async function refreshSession(){if(!session)throw fail('expired');if(!refreshFlight){const before=session;refreshFlight=api('refresh',{refresh_token:before.refresh_token}).then(d=>{if(session===before)save(d.session)}).catch(e=>{if(e.key==='expired'&&session===before)save(null);throw e}).finally(()=>{refreshFlight=null})}return refreshFlight}
-function home(){render('home','<div class="brand"><img class="logo" src="/logo.svg" alt=""><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+button('login','login')+button('register','register','secondary')+'</div>',{login:()=>credentials(false),register:()=>credentials(true)})}
+function home(){
+ const actions=button('startTelegram',mini?'startMini':'continueTelegram','primary',mini?'':'telegram')+button('login','passwordLogin','secondary');
+ render('home','<div class="brand"><img class="logo" src="/logo.svg" alt=""><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+actions+'</div>',{startTelegram:continueTelegram,login:()=>credentials(false)});
+}
+async function continueTelegram(){
+ loading(!mini,home);
+ if(mini){
+  const result=await api('telegram_signup');
+  save(result.session);
+  setPending(false);
+  await loadProfile(home);
+  return;
+ }
+ const result=await request('/api/telegram?action=signup',{method:'POST'},'tgFailed');
+ const url=new URL(result.url);
+ if(url.origin!=='https://oauth.telegram.org'||url.pathname!=='/auth')throw fail('tgFailed');
+ location.assign(url.href);
+ navigationTimer=setTimeout(()=>{if(current?.kind==='loading'){home();setError('timeout');setBusy(false)}},25000);
+}
 function credentials(reg){
  current={kind:reg?'register':'login'};
- const html=heading(reg?'create':'welcome',reg?'createSub':'loginSub',reg?1:0)+'<form novalidate>'+field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')+(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>'+(!reg?'<div class="separator">'+escape(t('or'))+'</div>'+button('telegram','tgLogin','telegram','telegram'):'');
+ const html=heading(reg?'create':'welcome',reg?'createSub':'loginSub',reg?1:0)+'<form novalidate>'+field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')+(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>'+(!reg?'<div class="separator">'+escape(t('or'))+'</div>'+button('telegram','tgLogin','telegram','telegram')+'<button id="register" class="link" type="button">'+escape(t('register'))+'</button>':'');
  render(reg?'register':'login',html,{submit:async()=>{
   const username=normalizeUsername($('#username').value),password=$('#password').value;
   if(!validUsername(username))throw fail('invalidUser');if(!validPassword(password))throw fail('invalidPass');
@@ -77,7 +95,7 @@ function credentials(reg){
    if(!d.session){try{save((await api('login',{username,password})).session)}catch{credentials(false);$('#username').value=username;setError('createdLogin');return}}else save(d.session);
    setPending(true);if(d.resumed){await loadProfile(()=>credentials(true));return}protect();
   }else{save((await api('login',{username,password})).session);await loadProfile(()=>credentials(false))}
- },telegram:()=>guide(false)},home);
+ },telegram:()=>guide(false),register:()=>credentials(true)},reg?()=>credentials(false):home);
  if(reg){const u=$('#username'),p=$('#password'),hint=$('#usernameHint'),passHint=$('#passwordHint');
   u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':d.state==='pending'?'':'bad');hint.textContent=t(d.available?'available':d.state==='pending'?'pendingUsername':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
   p.addEventListener('input',()=>{passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');passHint.textContent=t('passHint')})
@@ -155,7 +173,7 @@ async function welcome(){
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
  disposeChat=mountChat({root:screen,token:chatToken,accountId:session?.user?.id,lang,platform:mini?'mini':'web',onLanguage:l=>{lang=l;try{localStorage.setItem('yuristim.language',l)}catch{}},onSessionExpired:()=>{save(null);setPending(false);credentials(false);setError('expired')},onLogout:async()=>{await api('logout');save(null);setPending(false);home()}});
 }
-const diagnostic={callback_cookie:'TG-01',callback_state:'TG-02',token_exchange:'TG-03',token_format:'TG-04',jwks:'TG-05',signature:'TG-06',issuer:'TG-07',audience:'TG-08',expiry:'TG-09',telegram_id:'TG-10',link_profile:'TG-11',lookup_profile:'TG-12',session_issue:'TG-13',configuration:'TG-14'};
+const diagnostic={callback_cookie:'TG-01',callback_state:'TG-02',token_exchange:'TG-03',token_format:'TG-04',jwks:'TG-05',signature:'TG-06',issuer:'TG-07',audience:'TG-08',expiry:'TG-09',telegram_id:'TG-10',link_profile:'TG-11',lookup_profile:'TG-12',session_issue:'TG-13',configuration:'TG-14',account_create:'TG-15'};
 async function boot(){try{session=JSON.parse(store.get('yuristim.session')||'null')}catch{save(null)}
  const params=new URLSearchParams(location.search),result=params.get('telegram'),reason=params.get('reason');if(result)history.replaceState(null,'',location.pathname);
  setBusy(true);try{

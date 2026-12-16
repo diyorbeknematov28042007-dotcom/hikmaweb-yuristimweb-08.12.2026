@@ -291,7 +291,7 @@ try{
    return route.fulfill({json:{enabled:false}});
   });
   await authPage.goto(base+'/index.html');
-  await authPage.getByRole('button',{name:'Kirish',exact:true}).click();
+  await authPage.getByRole('button',{name:'Username va parol bilan kirish',exact:true}).click();
   assert.ok(!assets.some(path=>/\/(?:chat-ui\.js|chat\.css|katex\/)/.test(path)));
   await authPage.locator('#username').fill('synthetic_test');
   await authPage.locator('#password').fill('synthetic-password');
@@ -306,6 +306,41 @@ try{
   assert.ok(assets.includes('/chat-ui.js')&&assets.includes('/chat.css'));
   assert.ok(await authPage.evaluate(()=>typeof window.renderMathInElement==='function'));
  }finally{await authPage.close()}
+ for(const mini of [false,true]){
+  const signup=await browser.newPage({viewport:{width:390,height:844}});
+  try{
+   const actions=[],profileID='22222222-2222-4222-8222-222222222222';
+   const session={access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:profileID}};
+   await signup.route('https://telegram.org/js/telegram-web-app.js',route=>route.fulfill({contentType:'application/javascript',body:''}));
+   if(mini)await signup.addInitScript(()=>{window.Telegram={WebApp:{initData:'synthetic-signed-init-data',ready(){},expand(){},onEvent(){}}}});
+   await signup.route('https://oauth.telegram.org/auth?*',route=>route.fulfill({status:302,headers:{location:base+'/index.html?telegram=success'}}));
+   await signup.route('**/api/telegram?*',route=>{
+    const action=new URL(route.request().url()).searchParams.get('action');
+    actions.push(action);
+    if(action==='signup'){
+     assert.equal(route.request().method(),'POST');
+     return route.fulfill({json:{url:'https://oauth.telegram.org/auth?state=fixture'}});
+    }
+    return route.fulfill({json:{session}});
+   });
+   await signup.route('**/api/auth',route=>{
+    const data=route.request().postDataJSON();actions.push(data.action);
+    if(data.action==='mini_resume')return route.fulfill({status:404,json:{code:'telegram_unlinked'}});
+    if(data.action==='telegram_signup'){
+     assert.equal(data.platform,'mini');assert.equal(data.initData,'synthetic-signed-init-data');
+     return route.fulfill({json:{session}});
+    }
+    if(data.action==='profile')return route.fulfill({json:{...profile,id:profileID,telegram_id:123,onboarding_completed:true}});
+    return route.fulfill({status:400,json:{code:'invalid_request'}});
+   });
+   await signup.route('**/api/chat',route=>route.fulfill({json:{profile,status,conversations:[]}}));
+   await signup.goto(base+'/index.html');
+   await signup.getByRole('button',{name:mini?'Boshlash':'Telegram bilan davom etish',exact:true}).click();
+   await signup.locator('#shell.chat-active').waitFor();
+   assert.deepEqual(actions,mini?['mini_resume','telegram_signup','profile']:['signup','exchange','profile']);
+   assert.equal(await signup.locator('#username').count(),0);
+  }finally{await signup.close()}
+ }
  const adminPage=await browser.newPage({viewport:{width:390,height:844}});
  try{
   let snapshots=0;
@@ -323,5 +358,5 @@ try{
   await adminPage.getByRole('button',{name:'Yangilash',exact:true}).click();
   assert.equal((await refreshed).postDataJSON().offset,0);
  }finally{await adminPage.close()}
- console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,mic_pauses_through_audio_playback_and_skipped_replies:true,provider:'MOCKED - no real provider claim'}));
+ console.log(JSON.stringify({browser:'Chromium',actual_parsers:{text_pdf:true,scanned_pdf:true,docx_over_6kb:true,jpeg_empty_mime:true},picker_connected:true,consented_streaming_ui:true,server_validation:true,phone_sized_jpeg_png_webp_flow:true,png_over_5mb_prepared_locally:true,actual_heic_conversion:true,fake_microphone_worklet_playback_mute_cleanup:true,mic_pauses_through_audio_playback_and_skipped_replies:true,telegram_first_web_and_mini_onboarding:true,provider:'MOCKED - no real provider claim'}));
 }catch(e){await page.screenshot({path:'/tmp/yuristim-browser-failure.png'});console.error(JSON.stringify({ui:await page.locator('#screen').innerText(),pageErrors:failures}));throw e}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}

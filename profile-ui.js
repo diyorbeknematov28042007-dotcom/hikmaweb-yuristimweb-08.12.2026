@@ -29,6 +29,11 @@ export function weeklyCreditProgress(lots=[]){
 export const profileSections=['wallet','account','security','plans','subscription','login','language','theme'];
 export function creditBreakdown(lots=[]){return ['weekly','subscription','purchase'].map(kind=>({kind,total:lots.filter(x=>x.kind===kind).reduce((a,x)=>a+Number(x.remaining||0),0),lots:lots.filter(x=>x.kind===kind)}))}
 export function passwordValid(current,next,repeat){const valid=v=>typeof v==='string'&&v.length>=8&&new TextEncoder().encode(v).length<=72;return valid(current)&&valid(next)&&next===repeat&&next!==current}
+for(const [language,labels] of Object.entries({
+ uz:{recover:'Parolni o‘rnatish yoki tiklash',firstPasswordNote:'Parol o‘rnatilgach, quyidagi Yuristim username’i bilan ham kira olasiz.',firstPasswordSaved:'Parol o‘rnatildi. Endi Yuristim username’i va parolingiz bilan ham kira olasiz.'},
+ ru:{recover:'Установить или сбросить пароль',firstPasswordNote:'После установки пароля для входа можно использовать указанное имя пользователя Yuristim.',firstPasswordSaved:'Пароль установлен. Теперь можно входить с именем пользователя Yuristim и паролем.'},
+ en:{recover:'Set or reset password',firstPasswordNote:'After setting a password, you can sign in using the Yuristim username below.',firstPasswordSaved:'Password set. You can now sign in with your Yuristim username and password.'},
+}))Object.assign(L[language],labels);
 export function mountProfile(root,{lang,api,auth,onLanguage,onTheme,onLogout,onOpenJob,onClose,localTheme,onIdentity}){
  let language=lang,model=null,screen='profile',dead=false,rev=0,saving=false;
  const t=k=>(L[language]||L.uz)[k]||k,fmt=n=>Number(n||0).toLocaleString(language);
@@ -102,8 +107,18 @@ export function mountProfile(root,{lang,api,auth,onLanguage,onTheme,onLogout,onO
    const b=card();row('password',()=>render('password'),b);row('recover',()=>render('recover'),b);row('loginHistory',()=>render('loginHistory'),b);row('sessions',()=>render('sessions'),b);info(t('loginNotice'));if(page==='login')info(t('usernameHint'));
   }else if(page==='recover'){
    info(t('recoveryNote'));const msg=info(t('loading')),v=rev;
-   auth('recovery_status',{}).then(result=>{if(dead||v!==rev)return;if(!result.allowed){msg.textContent=t('recoveryFresh');return}msg.textContent='';const c=card();const a=field(t('newPassword'),'password','',c),b=field(t('repeat'),'password','',c);a.autocomplete=b.autocomplete='new-password';info(t('passwordHint'),c);const note=info('',c);
-   const save=btn(t('save'),async()=>{if(saving)return;if(a.value.length<8||new TextEncoder().encode(a.value).length>72||a.value!==b.value){note.textContent=t('mismatch');return}if(!window.confirm(t('recoveryConfirm')))return;saving=true;save.disabled=true;try{await auth('recover_password',{new_password:a.value,confirm:true});a.value=b.value='';note.textContent=t('recoverySuccess');a.disabled=b.disabled=true}catch(e){note.textContent=t(e.message==='fresh_telegram_required'?'recoveryFresh':e.message==='weak_password'?'weakPassword':'fail');save.disabled=false}finally{saving=false}},c,'profile-primary')}).catch(()=>{if(!dead&&v===rev){msg.textContent=t('fail');btn(t('retry'),()=>render('recover'))}});
+   auth('recovery_status',{}).then(result=>{
+    if(dead||v!==rev)return;
+    if(!result.allowed){msg.textContent=t('recoveryFresh');return}
+    msg.textContent='';const c=card();
+    if(result.setup){
+     info(t('firstPasswordNote'),c);
+     const username=field(t('username'),'text',model.username,c);
+     username.readOnly=true;username.autocomplete='username';
+    }
+    const a=field(t('newPassword'),'password','',c),b=field(t('repeat'),'password','',c);a.autocomplete=b.autocomplete='new-password';info(t('passwordHint'),c);const note=info('',c);
+    const save=btn(t('save'),async()=>{if(saving)return;if(a.value.length<8||new TextEncoder().encode(a.value).length>72||a.value!==b.value){note.textContent=t('mismatch');return}if(!window.confirm(t('recoveryConfirm')))return;saving=true;save.disabled=true;try{await auth('recover_password',{new_password:a.value,confirm:true});a.value=b.value='';note.textContent=t(result.setup?'firstPasswordSaved':'recoverySuccess');a.disabled=b.disabled=true}catch(e){note.textContent=t(e.message==='fresh_telegram_required'?'recoveryFresh':e.message==='weak_password'?'weakPassword':'fail');save.disabled=false}finally{saving=false}},c,'profile-primary');
+   }).catch(()=>{if(!dead&&v===rev){msg.textContent=t('fail');btn(t('retry'),()=>render('recover'))}});
   }else if(page==='sessions'){
    info(t('sessionNote'));const list=el('div','profile-records',undefined,body),note=info(t('loading'));const v=rev;
    async function revoke(payload){if(saving||!window.confirm(t('sessionConfirm')))return;saving=true;try{await auth('revoke_sessions',{...payload,confirm:true});if(!dead&&rev===v)render('sessions')}catch{if(!dead&&rev===v)note.textContent=t('fail')}finally{saving=false}}
