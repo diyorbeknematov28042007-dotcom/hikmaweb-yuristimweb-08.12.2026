@@ -25,7 +25,22 @@ const words={
  guidanceNote:['Umumiy murojaat yo‘nalishi. Aniq vakolat, murojaat muddati va tartibi holatga bog‘liq.','Общее направление обращения. Компетенция, сроки и порядок зависят от обстоятельств.','General referral only. Authority, deadlines and process depend on the facts.']
 };
 const refs={alimony:[['Oila kodeksi / Family Code, 99','https://lex.uz/docs/-104720'],['PF-115',RATES.source]],fee:[['O‘RQ-600','https://lex.uz/docs/-4680944'],['PF-115',RATES.source]],labor:[['Mehnat kodeksi / Labour Code','https://lex.uz/docs/-6257288']],inheritance:[['Fuqarolik kodeksi / Civil Code, 1135','https://lex.uz/docs/-180552']],fine:[['PF-115',RATES.source]],court:[['FPK / Civil Procedure Code','https://lex.uz/docs/-3517337'],['IPK / Economic Procedure Code','https://lex.uz/docs/-3523891']],bhm:[['PF-115',RATES.source]],minimum:[['PF-115',RATES.source]],pension:[['938-XII, 7, 26, 27, 31','https://lex.uz/docs/-112314'],['PF-115',RATES.source]],benefit:[['PF-115',RATES.source]]};
-const icons={alimony:'♡',fee:'₴',labor:'▤',deadline:'◷',inheritance:'◇',fine:'!',court:'⚖',mortgage:'⌂',bhm:'×',minimum:'₴',pension:'◉',benefit:'＋',guidance:'↗'};
+const icons={
+ alimony:'M14 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3m20 0v-2a3 3 0 0 0-3-3h-2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm9 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+ fee:'M5 3l2 2 2-2 3 2 3-2 2 2 2-2v18l-2-2-2 2-3-2-3 2-2-2-2 2Zm4 6h6m-6 4h6',
+ labor:'M3 7h18v13H3Zm5 0V4h8v3M3 12a21 21 0 0 0 18 0m-9 0v3',
+ deadline:'M10 21H4V5h16v5M7 3v4m10-4v4M4 9h16m1 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-4-2v2l1 1',
+ inheritance:'M10 3h4v4h-4Zm2 4v5m-6 4v-4h12v4M4 16h4v4H4Zm12 0h4v4h-4Z',
+ fine:'M6 3h8l4 4v14H6Zm8 0v5h4m-6 3v3m0 3h.01',
+ court:'M12 3v17m-5 1h10M4 7h16M6 7l-3 6h6Zm12 0-3 6h6Z',
+ mortgage:'m3 10 9-7 9 7m-2-1v12H5V9m5 12v-7h4v7',
+ bhm:'M5 3h14v18H5Zm3 4h8m-8 5h.01m4 0h.01m4 0h.01m-8 4h.01m4 0h.01m4 0h.01',
+ minimum:'M3 6h18v12H3Zm12 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 0h.01m12 0h.01',
+ pension:'M4 5h16v16H4Zm3-2v4m10-4v4M4 9h16m-12 6 3 3 5-5',
+ benefit:'M3 14h3l3-2h4a2 2 0 0 1 0 4h-2m3 0 4-2a2 2 0 0 1 2 3l-5 3H9l-3-1H3Zm18-7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+ guidance:'M12 3v2m0 5v3m0 5v3M5 5h12l3 2.5-3 2.5H5Zm2 8h12v5H7l-3-2.5Z'
+};
+const outline=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="${path}"/></svg>`;
 const n=(key,label,def='',step='1')=>({key,label,type:'number',def,step});
 const sel=(key,label,options)=>({key,label,type:'select',options});
 const configs={
@@ -67,7 +82,9 @@ export function mountInteractive(root,{lang='uz'}={}){
      open(id);
     },'interactive-tile');
     tile.setAttribute('aria-label',t(id));
-    const icon=el('span','interactive-icon',icons[id]),chevron=el('span','interactive-chevron','›');
+    const icon=el('span','interactive-icon'),chevron=el('span','interactive-chevron');
+    icon.innerHTML=outline(icons[id]);
+    chevron.innerHTML=outline('m9 6 6 6-6 6');
     icon.setAttribute('aria-hidden','true');chevron.setAttribute('aria-hidden','true');
     tile.append(icon,el('strong','',t(id)),chevron);grid.append(tile);
     if(id===previous)returnFocus=tile;

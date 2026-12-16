@@ -24,12 +24,11 @@ test('design retains seasonal snow, equal mode layout, real streaming, and reduc
  const file=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
  const css=file('chat.css'), auth=file('app.js'), ui=file('chat-ui.js'), styles=file('styles.css');
  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
- assert.match(css,/chat-segment\[data-mode="work"\]::before/);
+ assert.match(css,/\.chat-segment \.chat-mode\[aria-pressed=true\]/);
  assert.match(css,/prefers-reduced-motion:reduce/);
  assert.match(auth,/mountSeasonalSnow\(\)/);
- assert.match(auth,/function winterArt\(wait\)/);
+ assert.match(auth,/auth-loading-dots/);
  assert.match(styles,/\.screen\.home\{padding-top:clamp\(32px,12dvh,112px\)/);
- assert.match(ui,/seg\.dataset\.mode=mode/);
  assert.match(ui,/onIdentity:updateIdentity/);
  assert.match(ui,/classList\.add\('chat-streaming'\)/);
  assert.match(ui,/messages\.replaceChildren\(loadingSkeleton\(\)\)/);

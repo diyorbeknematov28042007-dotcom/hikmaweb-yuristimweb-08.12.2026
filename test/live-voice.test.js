@@ -73,7 +73,7 @@ test('local voice animation level stays bounded and silent audio is zero',()=>{
 test('live voice uses composer shortcut, shared logo, dedicated dialog and caption toggle',()=>{
  const ui=readFileSync(new URL('../chat-ui.js',import.meta.url),'utf8');
  const css=readFileSync(new URL('../chat.css',import.meta.url),'utf8');
- assert.ok(ui.includes("()=>mode==='chat'?openLiveVoice():voice()"));
+ assert.ok(ui.includes("()=>mode==='chat'&&!recognition?openLiveVoice():voice()"));
  assert.ok(ui.includes("image.src='/logo.svg'"));
  assert.ok(ui.includes("transcript.hidden=!captionOn"));
  assert.ok(ui.includes("if(liveDialog.open)liveDialog.close()"));

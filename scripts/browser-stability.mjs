@@ -33,13 +33,16 @@ const profile={display_name:'Synthetic test',username:'synthetic_test',balance:2
 let request=null;
 let heldGeneration=null,cancelledRequest=null,replyGate=null;
 let reply='Synthetic response.';
+let failLiveConnection=false;
 await page.route('**/api/chat',async route=>{
  const b=route.request().postDataJSON();let data={};
  if(b.action==='bootstrap')data={profile,status,conversations:[]};
  else if(b.action==='status')data=status;
  else if(b.action==='profile_summary')data=profile;
  else if(b.action==='notice_status'||b.action==='notice_ack')data={version:'free_ai_notice_v2',acknowledged:true};
- else if(b.action==='live_capability')data={enabled:false};
+ else if(b.action==='live_capability')data=failLiveConnection?{enabled:true,acknowledged:false,version:'public_voice_v1',fixed_session_charge:true,credit_cap:2}:{enabled:false};
+ else if(b.action==='live_notice_ack')data={acknowledged:true,version:'public_voice_v1'};
+ else if(b.action==='live_token'&&failLiveConnection)return route.fulfill({status:500,json:{code:'failed'}});
  else if(b.action==='list')data={conversations:[]};
  else if(b.action==='cancel'){cancelledRequest=b.request_id;data={cancelled:false}}
  else if(b.action==='generate'){
@@ -73,6 +76,9 @@ try{
  await page.locator('.chat-status').waitFor({state:'hidden'});
  await page.getByRole('button',{name:'Ish Tez orada',exact:true}).click();
  await page.getByRole('heading',{name:'Ish rejimi hali tayyorlanmoqda'}).waitFor();
+ const workArt=page.locator('.chat-work-art');
+ assert.ok((await workArt.boundingBox()).width<=120);
+ assert.equal(await workArt.evaluate(node=>node.getAnimations({subtree:true}).length),0);
  await page.getByRole('button',{name:'Muloqotga qaytish'}).click();
  await page.getByRole('button',{name:'Menyu',exact:true}).click();
  const drawer=page.getByRole('dialog',{name:'Yuristim',exact:true});
@@ -84,6 +90,8 @@ try{
  await page.getByRole('heading',{name:'Interaktiv xizmatlar',exact:true}).waitFor();
  assert.equal(await page.getByRole('heading',{name:'Interaktiv xizmatlar',exact:true}).count(),1);
  assert.equal(await page.locator('.interactive-tile').count(),13);
+ const iconPaths=await page.locator('.interactive-icon svg path').evaluateAll(paths=>paths.map(path=>path.getAttribute('d')));
+ assert.equal(new Set(iconPaths).size,13);
  await page.getByText('Ish haqi va moliya',{exact:true}).click();
  await page.getByRole('button',{name:'BHM kalkulyatori',exact:true}).click();
  await page.getByRole('spinbutton',{name:'Qiymat'}).fill('2');
@@ -99,6 +107,20 @@ try{
  assert.match(await page.locator('.interactive-result').innerText(),/450\D?000/);
  await page.getByRole('button',{name:/Barcha xizmatlar/}).click();
  await page.getByRole('button',{name:'Muloqotga qaytish'}).click();
+ failLiveConnection=true;
+ const voiceButton=page.getByRole('button',{name:'Jonli ovozli suhbat',exact:true});
+ await voiceButton.click();
+ const voiceDialog=page.getByRole('dialog',{name:'Jonli ovozli suhbat',exact:true});
+ assert.match(await voiceDialog.locator('.live-owl-consent-card').innerText(),/2 kredit/);
+ await voiceDialog.getByRole('button',{name:'Tushundim',exact:true}).click();
+ await voiceDialog.getByRole('button',{name:'Qayta ulanish',exact:true}).waitFor();
+ assert.equal(await voiceDialog.locator('.live-owl-buttons').isVisible(),false);
+ assert.equal(await voiceDialog.getByText(/2 kredit/).filter({visible:true}).count(),0);
+ assert.ok((await voiceDialog.locator('.live-owl-orb').boundingBox()).width<=88);
+ await voiceDialog.getByRole('button',{name:'Muloqotga qaytish',exact:true}).click();
+ assert.equal(await voiceDialog.isVisible(),false);
+ assert.equal(await voiceButton.evaluate(button=>button===document.activeElement),true);
+ failLiveConnection=false;
  await page.getByRole('button',{name:'Profil',exact:true}).click();
  const wallet=page.getByRole('button',{name:/^Kredit balansi/});
  await wallet.waitFor();
@@ -305,8 +327,12 @@ try{
    if(action==='status')return route.fulfill({json:status});
    return route.fulfill({json:{enabled:false}});
   });
+  await authPage.clock.setFixedTime(new Date('2026-12-16T09:00:00Z'));
   await authPage.goto(base+'/index.html');
+  assert.ok(await authPage.locator('.seasonal-flake').count()>0);
   await authPage.getByRole('button',{name:'Ro‘yxatdan o‘tish',exact:true}).click();
+  assert.equal(await authPage.locator('.seasonal-flake').count(),0);
+  await authPage.clock.setFixedTime(new Date());
   await authPage.getByText('Kamida 8 ta belgi.',{exact:true}).waitFor();
   await authPage.locator('#password').fill('é'.repeat(37));
   await authPage.getByText('Parol juda uzun. Uni qisqartiring.',{exact:true}).waitFor();
