@@ -19,5 +19,5 @@ test('resume uses existing password, account rate limit, session verification an
  const ui=readFileSync(new URL('../app.js',import.meta.url),'utf8');
  assert.ok(ui.includes("d.state==='pending'?'pendingUsername':'taken'"));
  assert.ok(ui.includes("if(d.resumed){await loadProfile"));
- assert.ok(ui.includes("mini&&['register','login','telegram_login','mini_resume'].includes(act)"));
+ assert.ok(ui.includes("mini&&['register','login','telegram_login','telegram_signup','mini_resume'].includes(act)"));
 });

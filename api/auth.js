@@ -4,9 +4,9 @@ import {observeRequest} from '../server/telemetry.js';
 import {createClient} from '@supabase/supabase-js';
 import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
 import {verifiedSession,sessionDeadline,sessionId,miniCookie,miniSignedOut,setMiniCookie,clearMiniCookie,recordLogin} from '../server/session-security.js';
+import {accountEmail as email,isGeneratedUsername,needsFirstPassword,profileForTelegram,registerTelegramProfile,telegramLoginLink} from '../server/telegram-registration.js';
 const admin=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const client=()=>createClient(process.env.SUPABASE_URL,process.env.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-const email=u=>u+'@accounts.yuristim.invalid';
 const norm=u=>String(u??'').trim().replace(/^@/,'').toLowerCase();
 export function registrationStatus(profile){return !profile?'available':profile.onboarding_completed===true?'taken':'pending'}
 function proofError(code){return Object.assign(new Error(code),{code})}
@@ -34,18 +34,18 @@ export default async function handler(req,res){
  if(req.method!=='POST') return res.status(405).end();
  try{
  const b=req.body??{}, a=admin(), c=client(), u=norm(b.username);
- const allowed=['register','username_available','login','telegram_login','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions','recovery_status','recover_password','deletion_review','deletion_request','deletion_withdraw'];
+ const allowed=['register','username_available','login','telegram_login','telegram_signup','refresh','profile','name','link_mini','logout','change_password','mini_resume','active_sessions','revoke_sessions','recovery_status','recover_password','deletion_review','deletion_request','deletion_withdraw'];
  if(!allowed.includes(b.action))return res.status(400).json({error:'Noma’lum amal'});
  const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
  const bucket=createHash('sha256').update(ip+'|'+b.action).digest('hex');
- const limit=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:b.action==='register'?5:b.action==='username_available'?20:b.action==='login'?15:60,p_seconds:60});
+ const limit=await a.rpc('take_auth_rate_limit',{p_bucket:bucket,p_limit:['register','telegram_signup'].includes(b.action)?5:b.action==='username_available'?20:b.action==='login'?15:60,p_seconds:60});
  if(limit.error)return res.status(503).json({error:'Xizmat vaqtincha mavjud emas'});
  if(!limit.data)return res.status(429).json({error:'Juda ko‘p urinish. Bir daqiqadan keyin urinib ko‘ring.'});
  if(b.action==='username_available'){
  if(!/^[a-z0-9_]{8,64}$/.test(u))return res.status(400).json({code:'invalid_username'});
  const p=await a.from('profiles').select('id,onboarding_completed').eq('username',u).maybeSingle();
  if(p.error)return res.status(503).json({code:'unavailable'});
- const state=registrationStatus(p.data);return res.json({available:state==='available',state});
+ const state=!p.data&&isGeneratedUsername(u)?'taken':registrationStatus(p.data);return res.json({available:state==='available',state});
  }
  if(b.action==='register'||b.action==='login'){
  if(!/^[a-z0-9_]{8,64}$/.test(u)||typeof b.password!=='string'||b.password.length<8||Buffer.byteLength(b.password,'utf8')>72) return res.status(400).json({error:'Username yoki parol talablarga mos emas'});
@@ -54,7 +54,7 @@ export default async function handler(req,res){
  const existing=await a.from('profiles').select('id,onboarding_completed').eq('username',u).maybeSingle();
  if(existing.error)return res.status(503).json({code:'unavailable'});
  const state=registrationStatus(existing.data);
- if(state==='taken')return res.status(409).json({code:'username_taken'});
+ if(state==='taken'||(state==='available'&&isGeneratedUsername(u)))return res.status(409).json({code:'username_taken'});
  if(state==='pending'){resumeRegistration=true;resumeUser=existing.data.id}
  }
  if(b.action==='register'&&!resumeRegistration){
@@ -75,8 +75,9 @@ export default async function handler(req,res){
  if(platform==='mini'){const tg=verifyTelegram(b.initData);const p=await a.from('profiles').select('telegram_id').eq('id',s.user.id).single();if(p.error)throw Error('profile');if(p.data.telegram_id!==null&&String(p.data.telegram_id)!==String(tg.id)){await c.auth.signOut({scope:'local'});return res.status(403).json({code:'telegram_account_mismatch'})}if(p.data.telegram_id!==null)setMiniCookie(res,s,tg.id)}
  await recordLogin(a,s,'password',platform);return res.json({session:s,...(resumeRegistration?{resumed:true}:{})});
  }
- if(b.action==='telegram_login'||b.action==='mini_resume'){
- const resume=b.action==='mini_resume',stored=resume?miniCookie(req):null;
+ if(['telegram_login','telegram_signup','mini_resume'].includes(b.action)){
+ const signup=b.action==='telegram_signup',resume=b.action==='mini_resume',stored=resume?miniCookie(req):null;
+ if(signup&&b.platform!=='mini')return res.status(400).json({code:'invalid_request'});
  if(resume&&miniSignedOut(req))return res.status(401).json({code:'mini_signed_out'});
  // A signed, older Telegram proof is accepted only to resume an existing encrypted cookie.
  const existingToken=resume?String(req.headers.authorization||'').replace(/^Bearer /,''):'';
@@ -99,14 +100,13 @@ export default async function handler(req,res){
  }
  // A new session always needs a fresh, unused Telegram proof, not a stale cookie.
  tg=verifyTelegram(b.initData);
- const p=await a.from('profiles').select('id,username,onboarding_completed').eq('telegram_id',tg.id).maybeSingle();
- if(p.error)throw Error('Profil tekshirilmadi');
- if(!p.data)return res.status(404).json({code:'telegram_unlinked'});
+ let profile=await profileForTelegram(a,tg.id);
+ if(!profile&&!signup)return res.status(404).json({code:'telegram_unlinked'});
  await consumeProof(a,tg);
- const link=await a.auth.admin.generateLink({type:'magiclink',email:email(p.data.username)});
- if(link.error)throw Error('Kirish tasdiqlanmadi');
- const result=await c.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'email'});
- if(result.error||!result.data.session||result.data.user?.id!==p.data.id)throw Error('Sessiya yaratilmadi');
+ if(!profile)profile=await registerTelegramProfile(a,tg);
+ const hash=await telegramLoginLink(a,profile);
+ const result=await c.auth.verifyOtp({token_hash:hash,type:'email'});
+ if(result.error||!result.data.session||result.data.user?.id!==profile.id)throw Error('Sessiya yaratilmadi');
  const s=await verifiedSession(a,result.data.session);await recordLogin(a,s,'telegram_mini','mini');setMiniCookie(res,s,tg.id);return res.json({session:s});
  }
  if(b.action==='refresh'){
@@ -135,7 +135,7 @@ export default async function handler(req,res){
   const sid=sessionId(token);if(!sid)return res.status(401).json({code:'session_expired'});
   if(b.action==='recovery_status'){
    const q=await a.rpc('stage53_recovery_allowed',{p_user:user.id,p_session:sid});
-   if(q.error)return res.status(503).json({code:'unavailable'});return res.json({allowed:q.data===true});
+   if(q.error)return res.status(503).json({code:'unavailable'});return res.json({allowed:q.data===true,setup:needsFirstPassword(user)});
   }
   if(b.confirm!==true||typeof b.new_password!=='string'||b.new_password.length<8||Buffer.byteLength(b.new_password,'utf8')>72)return res.status(400).json({code:'invalid_password'});
   const quota=await a.rpc('take_auth_rate_limit',{p_bucket:'stage53-recovery:'+user.id,p_limit:3,p_seconds:3600});
@@ -148,7 +148,7 @@ export default async function handler(req,res){
   // First block all other app sessions. If revocation fails, do not change password.
   const revoked=await a.rpc('stage53_revoke',{p_user:user.id,p_current:sid,p_target:null});
   if(revoked.error)return res.status(503).json({code:'unavailable'});
-  const changed=await a.auth.admin.updateUserById(user.id,{password:b.new_password});
+  const changed=await a.auth.admin.updateUserById(user.id,{password:b.new_password,...(needsFirstPassword(user)?{app_metadata:{yuristim_password_pending:false}}:{})});
   if(changed.error)return res.status(400).json({code:'password_change_failed'});
   return res.json({ok:true});
  }
