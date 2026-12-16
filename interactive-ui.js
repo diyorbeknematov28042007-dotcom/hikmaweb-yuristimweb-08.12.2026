@@ -1,7 +1,10 @@
 import {services,RATES,calculate} from './interactive-engine.js';
 const words={
- title:['Interaktiv xizmatlar','Интерактивные услуги','Interactive services'],intro:['Huquqiy hisob-kitob va yo‘naltirish. AI ishlatilmaydi, kredit sarflanmaydi.','Правовые расчёты и навигация. Без ИИ и списания кредитов.','Legal calculations and guidance. No AI or credit charges.'],
- exit:['Yuristim AI’ga qaytish','Вернуться в Yuristim AI','Back to Yuristim AI'],back:['Barcha xizmatlar','Все услуги','All services'],calculate:['Hisoblash','Рассчитать','Calculate'],reset:['Tozalash','Очистить','Reset'],result:['Natija','Результат','Result'],invalid:['Qiymatlarni to‘g‘ri kiriting.','Проверьте введённые значения.','Check the input values.'],money:['so‘m','сум','UZS'],source:['Huquqiy asos','Правовое основание','Legal basis'],notice:['Dastlabki hisob. Maxsus holatlar va imtiyozlar alohida tekshiriladi.','Предварительный расчёт. Особые случаи и льготы проверяются отдельно.','Preliminary estimate. Special cases and exemptions require separate review.'],
+ intro:['Kredit sarflanmaydi.','Без списания кредитов.','No credits used.'],
+ family:['Oila va ijtimoiy yordam','Семья и социальная помощь','Family and social support'],
+ proceeding:['Sud va murojaatlar','Суд и обращения','Courts and requests'],
+ payments:['Ish haqi va moliya','Оплата труда и финансы','Pay and finance'],
+ back:['Barcha xizmatlar','Все услуги','All services'],calculate:['Hisoblash','Рассчитать','Calculate'],reset:['Tozalash','Очистить','Reset'],result:['Natija','Результат','Result'],invalid:['Qiymatlarni to‘g‘ri kiriting.','Проверьте введённые значения.','Check the input values.'],money:['so‘m','сум','UZS'],source:['Huquqiy asos','Правовое основание','Legal basis'],notice:['Dastlabki hisob. Maxsus holatlar va imtiyozlar alohida tekshiriladi.','Предварительный расчёт. Особые случаи и льготы проверяются отдельно.','Preliminary estimate. Special cases and exemptions require separate review.'],
  alimony:['Aliment','Алименты','Child support'],fee:['Davlat boji','Государственная пошлина','State duty'],labor:['Mehnat','Оплата труда','Payroll'],deadline:['Huquqiy muddatlar','Правовые сроки','Legal deadlines'],inheritance:['Meros','Наследство','Inheritance'],fine:['Jarimalar','Штрафы','Fines'],court:['Sudlovlilik','Подсудность','Jurisdiction'],mortgage:['Ipoteka','Ипотека','Mortgage'],bhm:['BHM kalkulyatori','Калькулятор БРВ','Basic calculation amount'],minimum:['Eng kam ish haqi','Минимальная оплата труда','Minimum wage'],pension:['Pensiya','Пенсия','Pension'],benefit:['Nafaqa','Пособия','Benefits'],guidance:['Huquqiy yo‘naltirish','Правовая навигация','Legal guidance'],
  income:['Aliment hisoblanadigan oylik daromad','Месячный доход для алиментов','Monthly eligible income'],children:['Farzandlar soni','Количество детей','Number of children'],claim:['Da’vo bahosi (so‘m)','Цена иска (сум)','Claim value (UZS)'],salary:['Oylik ish haqi (so‘m)','Месячная зарплата (сум)','Monthly salary (UZS)'],norm:['Oylik ish soati normasi','Норма часов за месяц','Monthly contracted hours'],hours:['Ishlangan soat','Отработанные часы','Hours worked'],start:['Boshlanish sanasi','Начальная дата','Start date'],days:['Kalendar kunlari','Календарные дни','Calendar days'],estate:['Taqsimlanadigan sof meros (so‘m)','Чистая наследственная масса (сум)','Net estate (UZS)'],heirs:['Teng huquqli merosxo‘rlar soni','Число равноправных наследников','Equal-share heirs'],units:['BHM baravari','Количество БРВ','BCA multiples'],type:['Holat turi','Вид ситуации','Situation'],price:['Uy narxi (so‘m)','Стоимость жилья (сум)','Property price (UZS)'],down:['Boshlang‘ich badal (so‘m)','Первоначальный взнос (сум)','Down payment (UZS)'],months:['Muddat (oy)','Срок (месяцев)','Term (months)'],rate:['Yillik foiz (%)','Годовая ставка (%)','Annual rate (%)'],direction:['Hisoblash yo‘nalishi','Направление расчёта','Conversion direction'],toMoney:['Baravardan so‘mga','Из кратности в сумы','Multiples to UZS'],toUnits:['So‘mdan baravarga','Из сумов в кратность','UZS to multiples'],amountInput:['Qiymat','Значение','Value'],sex:['Jins','Пол','Sex'],male:['Erkak','Мужчина','Male'],female:['Ayol','Женщина','Female'],age:['Yosh','Возраст','Age'],years:['Tasdiqlangan to‘liq ish staji (yil)','Подтверждённый полный стаж (лет)','Verified full years of service'],pensionSalary:['Pensiya uchun qayta hisoblangan o‘rtacha ish haqi (so‘m)','Пересчитанный средний заработок для пенсии (сум)','Adjusted pensionable average salary (UZS)'],young:['Eng kichik bola 3 yoshga to‘lmaganmi?','Младшему ребёнку меньше 3 лет?','Is the youngest child under 3?'],yes:['Ha','Да','Yes'],no:['Yo‘q','Нет','No'],childBenefit:['Ijtimoiy reyestrdagi oilaga bolalar nafaqasi','Детское пособие семье из социального реестра','Child benefit for registered eligible family'],aid:['Ijtimoiy reyestrdagi oilaga moddiy yordam','Материальная помощь семье из социального реестра','Material aid for registered family'],disability:['Nogironlik nafaqasi (tegishli toifa)','Пособие по инвалидности (соответствующая категория)','Disability benefit (eligible category)'],oldAge:['Zarur staji bo‘lmagan keksa fuqaroga nafaqa','Пособие пожилому без необходимого стажа','Old-age benefit without required service'],care:['Nogironligi bo‘lgan bolani parvarishlash nafaqasi','Пособие по уходу за ребёнком с инвалидностью','Eligible disabled-child caregiver benefit'],survivor:['Boquvchisini yo‘qotganlik nafaqasi','Пособие по потере кормильца','Survivor benefit'],members:['Mehnatga qobiliyatsiz oila a’zolari soni','Число нетрудоспособных членов семьи','Eligible dependent family members'],
  civil:['Oilaviy, mehnat yoki xususiy mulk nizosi','Семейный, трудовой или частный имущественный спор','Family, employment or private property dispute'],economic:['Tadbirkorlar o‘rtasidagi iqtisodiy nizo','Экономический спор между предпринимателями','Business dispute between entrepreneurs'],administrative:['Davlat organining ommaviy-huquqiy qarori ustidan shikoyat','Оспаривание публично-правового решения госоргана','Challenge to public-law government decision'],criminal:['Jinoyat ishini ko‘rish','Рассмотрение уголовного дела','Criminal case'],social:['Pensiya yoki ijtimoiy yordam','Пенсия или социальная помощь','Pension or social assistance'],execution:['Ijro hujjati bajarilmagan','Не исполнен исполнительный документ','Enforcement document not executed'],crime:['Jinoyat haqida xabar','Сообщение о преступлении','Report a crime'],public:['Davlat organi qarori ustidan shikoyat','Жалоба на решение госоргана','Complaint about government decision'],laborIssue:['Mehnat huquqi buzilishi','Нарушение трудовых прав','Employment rights violation'],
@@ -35,20 +38,47 @@ const configs={
  benefit:[sel('type','type',[['children','childBenefit'],['aid','aid'],['disability','disability'],['oldAge','oldAge'],['care','care'],['survivor','survivor']]),n('children','children',1),sel('young','young',[['yes','yes'],['no','no']])],
  guidance:[sel('type','type',[['labor','laborIssue'],['social','social'],['execution','execution'],['crime','crime'],['civil','civil'],['public','public']])]
 };
-export function mountInteractive(root,{lang='uz',onExit=()=>{}}={}){
+const groups={
+ family:['alimony','inheritance','pension','benefit'],
+ proceeding:['fee','deadline','fine','court','guidance'],
+ payments:['labor','mortgage','bhm','minimum']
+};
+
+export function mountInteractive(root,{lang='uz'}={}){
  const index=lang==='ru'?1:lang==='en'?2:0,t=k=>words[k]?.[index]||k;
  const nf=new Intl.NumberFormat(lang==='ru'?'ru-RU':lang==='en'?'en-US':'uz-UZ',{maximumFractionDigits:4});
  const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
  const container=el('div','interactive-home');root.append(container);
  const button=(label,fn,cls='interactive-button')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b};
- function home(){
-  container.replaceChildren(el('h2','',t('title')),el('p','interactive-intro',t('intro')));
-  const grid=el('div','interactive-grid');container.append(grid);
-  for(const id of services){const b=button('',()=>open(id),'interactive-tile');b.setAttribute('aria-label',t(id));const pict=el('span','interactive-icon',icons[id]),chevron=el('span','interactive-chevron','›');pict.setAttribute('aria-hidden','true');chevron.setAttribute('aria-hidden','true');b.append(pict,el('strong','',t(id)),chevron);grid.append(b)}
-  container.append(button(t('exit'),onExit,'interactive-back'));root.scrollTop=0;
+ let expanded=new Set(matchMedia('(min-width:740px)').matches?Object.keys(groups):['family']);
+ function home(previous){
+  container.replaceChildren(el('p','interactive-intro',t('intro')));
+  let returnFocus;
+  for(const [key,ids] of Object.entries(groups)){
+   const group=el('details','interactive-group');
+   const grid=el('div','interactive-grid');
+   group.open=expanded.has(key);
+   group.append(el('summary','interactive-group-toggle',t(key)),grid);
+   container.append(group);
+   for(const id of ids){
+    if(!services.includes(id))continue;
+    const tile=button('',()=>{
+     expanded=new Set(Object.keys(groups).filter(groupKey=>container.querySelector('[data-group="'+groupKey+'"]').open));
+     open(id);
+    },'interactive-tile');
+    tile.setAttribute('aria-label',t(id));
+    const icon=el('span','interactive-icon',icons[id]),chevron=el('span','interactive-chevron','›');
+    icon.setAttribute('aria-hidden','true');chevron.setAttribute('aria-hidden','true');
+    tile.append(icon,el('strong','',t(id)),chevron);grid.append(tile);
+    if(id===previous)returnFocus=tile;
+   }
+   group.dataset.group=key;
+  }
+  root.scrollTop=0;
+  returnFocus?.focus();
  }
  function open(id){
-  container.replaceChildren(button('‹ '+t('back'),home,'interactive-back'),el('h2','',t(id)),el('p','interactive-intro',t(id+'Note')));
+  container.replaceChildren(button('‹ '+t('back'),()=>home(id),'interactive-back'),el('h2','',t(id)),el('p','interactive-intro',t(id+'Note')));
   const form=el('form','interactive-form'),controls={};container.append(form);
   for(const field of configs[id]){
    const label=el('label','interactive-field'),name=el('span','',t(field.label));let input;

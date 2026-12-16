@@ -21,8 +21,8 @@ test('image options are gated by public-image capability or Work server analysis
  assert.match(ui,/let uploadCapability=false,analysisCapability=false/);
  assert.match(ui,/analysis=enabled&&r.image_analysis===true/);
  assert.ok(ui.includes("publicImages=mode==='chat'&&publicMode?.public_images===true"));
- assert.ok(ui.includes("if(publicImages){stopAttachment();attach(true)}else if(work&&analysisCapability)openUploadTest(true)"));
- assert.ok(ui.includes("work&&analysisCapability||publicImages?'':t('soon')"));
+ assert.ok(ui.includes("if(publicImages||(work&&analysisCapability))options.append(attachmentAction('image'"));
+ assert.ok(ui.includes("if(publicImages){stopAttachment();attach(true)}else openUploadTest(true)"));
  assert.match(ui,/mode!=='work'\|\|!uploadCapability\|\|analyze&&!analysisCapability/);
  assert.match(ui,/attachment_ids:mediaIds,attachment_consent:true/);
  assert.match(ui,/mediaIds.length&&\(!analysisCapability\|\|mode!=='work'\)/);

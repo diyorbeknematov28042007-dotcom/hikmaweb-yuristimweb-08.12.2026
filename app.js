@@ -65,8 +65,9 @@ async function api(act,body={}){
 }
 async function refreshSession(){if(!session)throw fail('expired');if(!refreshFlight){const before=session;refreshFlight=api('refresh',{refresh_token:before.refresh_token}).then(d=>{if(session===before)save(d.session)}).catch(e=>{if(e.key==='expired'&&session===before)save(null);throw e}).finally(()=>{refreshFlight=null})}return refreshFlight}
 function home(){
- const actions=button('startTelegram',mini?'startMini':'continueTelegram','primary',mini?'':'telegram')+button('login','passwordLogin','secondary');
- render('home','<div class="brand"><img class="logo" src="/logo.svg" alt=""><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+actions+'</div>',{startTelegram:continueTelegram,login:()=>credentials(false)});
+ const actions=button('startTelegram',mini?'startMini':'continueTelegram','primary',mini?'':'telegram')
+  +button('login','passwordLogin','secondary')+button('register','register','link');
+ render('home','<div class="brand"><img class="logo" src="/logo.svg" alt=""><h1>Yuristim</h1><p>'+escape(t('tagline'))+'</p></div><div class="actions">'+actions+'</div>',{startTelegram:continueTelegram,login:()=>credentials(false),register:()=>credentials(true)});
 }
 async function continueTelegram(){
  loading(!mini,home);
@@ -85,20 +86,28 @@ async function continueTelegram(){
 }
 function credentials(reg){
  current={kind:reg?'register':'login'};
- const html=heading(reg?'create':'welcome',reg?'createSub':'loginSub',reg?1:0)+'<form novalidate>'+field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')+(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>'+(!reg?'<div class="separator">'+escape(t('or'))+'</div>'+button('telegram','tgLogin','telegram','telegram')+'<button id="register" class="link" type="button">'+escape(t('register'))+'</button>':'');
+ const html=heading(reg?'create':'login',null,reg?1:0)+'<form novalidate>'
+  +field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')
+  +(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>';
  render(reg?'register':'login',html,{submit:async()=>{
   const username=normalizeUsername($('#username').value),password=$('#password').value;
-  if(!validUsername(username))throw fail('invalidUser');if(!validPassword(password))throw fail('invalidPass');
+  if(!validUsername(username))throw fail('invalidUser');
+  if(reg&&new TextEncoder().encode(password).length>72)throw fail('passwordTooLong');
+  if(!validPassword(password))throw fail('invalidPass');
   if(reg&&password!==$('#repeat').value)throw fail('mismatch');
   if(reg){
    const d=await api('register',{username,password});
    if(!d.session){try{save((await api('login',{username,password})).session)}catch{credentials(false);$('#username').value=username;setError('createdLogin');return}}else save(d.session);
    setPending(true);if(d.resumed){await loadProfile(()=>credentials(true));return}protect();
   }else{save((await api('login',{username,password})).session);await loadProfile(()=>credentials(false))}
- },telegram:()=>guide(false),register:()=>credentials(true)},reg?()=>credentials(false):home);
+ }},home);
  if(reg){const u=$('#username'),p=$('#password'),hint=$('#usernameHint'),passHint=$('#passwordHint');
   u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':d.state==='pending'?'':'bad');hint.textContent=t(d.available?'available':d.state==='pending'?'pendingUsername':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
-  p.addEventListener('input',()=>{passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');passHint.textContent=t('passHint')})
+  p.addEventListener('input',()=>{
+   const tooLong=new TextEncoder().encode(p.value).length>72;
+   passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');
+   passHint.textContent=t(tooLong?'passwordTooLong':'passHint');
+  });
  }
 }
 function protect(){setPending(true);render('protect','<div class="feature-icon">'+icon('shield')+'</div>'+heading('protect','protectSub',2)+'<div class="info">'+icon('info')+'<span>'+escape(t('protectInfo'))+'</span></div>'+button('verify','tgVerify','primary','telegram')+'<button type="button" class="link" id="exit">'+escape(t('cancel'))+'</button>',{verify:()=>guide(true),exit:async()=>{if(session)await api('logout');save(null);home()}})}
