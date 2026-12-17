@@ -146,7 +146,17 @@ function guide(link){
  document.body.append(d);guideDialog=d;d.showModal();d.querySelector('h2').focus({preventScroll:true});
 }
 function loading(wait,retry){
- render('loading',heading(wait?'waiting':'loading',wait?'waitSub':'loadSub')+'<div class="auth-loading-dots" aria-hidden="true"><i></i><i></i><i></i></div>',{},null,retry);
+ const title=t(wait?'waiting':'loading'),note=wait?t('waitSub'):'';
+ if(current?.kind==='loading'){
+  clearTimeout(navigationTimer);
+  current.retry=retry;
+  const heading=$('.auth-loading .heading');
+  const label=heading.querySelector('h2'),detail=heading.querySelector('p');
+  if(label.textContent!==title)label.textContent=title;
+  if(detail.textContent!==note)detail.textContent=note;
+  return;
+ }
+ render('loading','<img class="auth-loading-owl" src="/loading-owl.webp" alt="" width="320" height="292"><div class="heading"><h2>'+escape(title)+'</h2><p>'+escape(note)+'</p></div><div class="auth-loading-dots" aria-hidden="true"><i></i><i></i><i></i></div>',{},null,retry);
 }
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
@@ -256,17 +266,21 @@ function mountSeasonalSnow(){
   const winter=month===11||month<=1;
   const mark=screen.querySelector('.auth-seasonal-mark');
   if(mark){mark.hidden=!winter;if(winter)mark.style.backgroundImage='url('+source+')'}
-  if(!winter||!screen.classList.contains('home')||screen.classList.contains('auth-busy')||motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
+  const loading=screen.classList.contains('auth-loading');
+  const home=screen.classList.contains('home')&&!screen.classList.contains('auth-busy');
+  if(!winter||(!loading&&!home)||motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
-  const key=Math.round(w/25)+':'+Math.round(h/25);
+  const key=(loading?'loading:':'home:')+Math.round(w/25)+':'+Math.round(h/25);
   if(key===sizeKey)return;stop();sizeKey=key;
-  const count=Math.min(18,Math.max(8,Math.round(w*h/23000)));
+  const count=loading?6:Math.min(18,Math.max(8,Math.round(w*h/23000)));
   for(let i=0;i<count;i++){
    const img=document.createElement('img');img.className='seasonal-flake';img.src=source;img.alt='';img.draggable=false;layer.append(img);
+   if(loading)img.classList.add('loading-flake');
    const side=i%4===0;
-   const x0=side?-38:range(-w*.42,w*.96),y0=side?range(0,h*.7):-38;
-   const x1=x0+range(w*.28,w*.65),y1=h+38;
-   const angle=range(-50,50),spin=range(-150,150),sway=range(8,22),alpha=range(.22,.44);
+   const edge=i%2===0?range(w*.025,w*.09):range(w*.86,w*.94);
+   const x0=loading?edge:side?-38:range(-w*.42,w*.96),y0=loading||!side?-38:range(0,h*.7);
+   const x1=x0+(loading?range(-7,7):range(w*.28,w*.65)),y1=h+38;
+   const angle=range(-50,50),spin=range(-150,150),sway=loading?range(3,8):range(8,22),alpha=loading?range(.28,.48):range(.22,.44);
    const frames=Array.from({length:9},(_,j)=>{
     const p=j/8,x=x0+(x1-x0)*p+Math.sin(p*Math.PI*4+i)*sway,y=y0+(y1-y0)*p;
     return {offset:p,transform:'translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) rotate('+(angle+spin*p).toFixed(1)+'deg)',opacity:j===0||j===8?0:alpha};
