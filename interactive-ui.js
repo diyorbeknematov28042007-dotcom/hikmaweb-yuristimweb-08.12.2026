@@ -1,6 +1,8 @@
 import {services,RATES,calculate} from './interactive-engine.js';
 const words={
  intro:['Kredit sarflanmaydi.','Без списания кредитов.','No credits used.'],
+ search:['Xizmatni qidiring','Поиск услуг','Find a service'],
+ noResults:['Mos xizmat topilmadi. Boshqa so‘z yozib ko‘ring.','Услуги не найдены. Попробуйте другой запрос.','No services found. Try another search.'],
  family:['Oila va ijtimoiy yordam','Семья и социальная помощь','Family and social support'],
  proceeding:['Sud va murojaatlar','Суд и обращения','Courts and requests'],
  payments:['Ish haqi va moliya','Оплата труда и финансы','Pay and finance'],
@@ -41,6 +43,7 @@ const icons={
  guidance:'M12 3v2m0 5v3m0 5v3M5 5h12l3 2.5-3 2.5H5Zm2 8h12v5H7l-3-2.5Z'
 };
 const outline=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="${path}"/></svg>`;
+const searchKey=text=>text.normalize('NFKC').toLowerCase().replace(/['`‘’ʻʼ]/g,'').trim();
 const n=(key,label,def='',step='1')=>({key,label,type:'number',def,step});
 const sel=(key,label,options)=>({key,label,type:'select',options});
 const configs={
@@ -66,19 +69,24 @@ export function mountInteractive(root,{lang='uz'}={}){
  const container=el('div','interactive-home');root.append(container);
  const button=(label,fn,cls='interactive-button')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b};
  let expanded=new Set(matchMedia('(min-width:740px)').matches?Object.keys(groups):['family']);
+ let query='';
  function home(previous){
-  container.replaceChildren(el('p','interactive-intro',t('intro')));
+  const search=el('input','interactive-search');search.type='search';search.placeholder=t('search');search.setAttribute('aria-label',t('search'));search.value=query;
+  const searchBox=el('div','interactive-search-box'),searchIcon=el('span');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML=outline('m15 15 5 5m-3-9a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z');searchBox.append(searchIcon,search);
+  const empty=el('p','interactive-intro interactive-no-results');empty.setAttribute('role','status');
+  container.replaceChildren(el('p','interactive-intro',t('intro')),searchBox);
+  const sections=[];
   let returnFocus;
   for(const [key,ids] of Object.entries(groups)){
    const group=el('details','interactive-group');
    const grid=el('div','interactive-grid');
-   group.open=expanded.has(key);
    group.append(el('summary','interactive-group-toggle',t(key)),grid);
    container.append(group);
+   const tiles=[];sections.push({key,group,tiles});
    for(const id of ids){
     if(!services.includes(id))continue;
     const tile=button('',()=>{
-     expanded=new Set(Object.keys(groups).filter(groupKey=>container.querySelector('[data-group="'+groupKey+'"]').open));
+     if(!searchKey(query))rememberExpanded();
      open(id);
     },'interactive-tile');
     tile.setAttribute('aria-label',t(id));
@@ -87,10 +95,29 @@ export function mountInteractive(root,{lang='uz'}={}){
     chevron.innerHTML=outline('m9 6 6 6-6 6');
     icon.setAttribute('aria-hidden','true');chevron.setAttribute('aria-hidden','true');
     tile.append(icon,el('strong','',t(id)),chevron);grid.append(tile);
+    tiles.push({tile,label:searchKey(t(id))});
     if(id===previous)returnFocus=tile;
    }
-   group.dataset.group=key;
   }
+  container.append(empty);
+  function rememberExpanded(){expanded=new Set(sections.filter(({group})=>group.open).map(({key})=>key))}
+  function filter(){
+   const key=searchKey(query);
+   let matches=0;
+   for(const {key:groupKey,group,tiles} of sections){
+    for(const {tile,label} of tiles)tile.hidden=!label.includes(key);
+    group.hidden=tiles.every(({tile})=>tile.hidden);
+    group.open=key?!group.hidden:expanded.has(groupKey);
+    if(!group.hidden)matches++;
+   }
+   empty.textContent=matches?'':t('noResults');
+  }
+  search.addEventListener('input',()=>{
+   if(!searchKey(query))rememberExpanded();
+   query=search.value;
+   filter();
+  });
+  filter();
   root.scrollTop=0;
   returnFocus?.focus();
  }
@@ -113,7 +140,9 @@ export function mountInteractive(root,{lang='uz'}={}){
    else if(r.route)result.append(el('p','interactive-answer',t(r.route+'Route')));
    else for(const [key,value] of Object.entries(r)){const line=el('div','interactive-output');const label=key==='units'?'unitsResult':key==='minimum'?'minimumResult':key;const isMoney=['amount','base','minimum','hourly','principal','interest','total','salaryBase'].includes(key);line.append(el('span','',t(label)),el('strong','',typeof value==='number'?nf.format(value)+(isMoney?' '+t('money'):''):value));result.append(line)}
    result.append(el('p','interactive-intro',t('notice')));
-  }catch{result.append(el('p','',t('invalid')))}};
+   }catch{result.append(el('p','',t('invalid')))}
+   result.scrollIntoView({block:'start'});
+  };
   if(refs[id]){const links=el('div','interactive-sources');links.append(el('span','',t('source')+': '));for(const [label,url] of refs[id]){const a=el('a','',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';links.append(a)}container.append(links)}
   root.scrollTop=0;
  }

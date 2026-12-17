@@ -10,6 +10,11 @@ const workspaceAssets=new Map();
 let pendingOwner=store.get('yuristim.onboarding');
 const setPending=v=>{pendingOwner=v?(session?.user?.id||null):null;store.set('yuristim.onboarding',pendingOwner)};
 const t=k=>words[lang][k]||words.uz[k]||k;
+const accountCopy={
+ uz:{next:'Keyingi qadam — Telegram hisobini bog‘lash.',hasAccount:'Hisobingiz bormi?',newAccount:'Hisobingiz yo‘qmi?',match:'Parollar mos keldi.'},
+ ru:{next:'Далее потребуется привязать Telegram.',hasAccount:'Уже есть аккаунт?',newAccount:'Нет аккаунта?',match:'Пароли совпадают.'},
+ en:{next:'Next step: link your Telegram account.',hasAccount:'Already have an account?',newAccount:'New to Yuristim?',match:'Passwords match.'}
+};
 const save=s=>{if(!s||session?.user?.id!==s.user?.id)store.set(previewConsentKey,null);session=s;store.set('yuristim.session',s?JSON.stringify(s):null)};
 const iconPaths={
  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
@@ -30,7 +35,10 @@ function action(fn){return async e=>{e?.preventDefault();if(busy)return;setError
 function fail(key,suffix){const e=new Error(key);e.key=key;e.suffix=suffix;return e}
 function button(id,key,type='primary',symbol=''){return '<button type="'+(id==='submit'?'submit':'button')+'" id="'+id+'" class="btn '+type+'">'+(symbol?icon(symbol):'')+'<span>'+escape(t(key))+'</span></button>'}
 function heading(title,subtitle,step=0){return (step?'<p class="step">'+t('step')+' '+step+' / 4</p><div class="steps" aria-hidden="true">'+[1,2,3,4].map(i=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+'</div>':'')+'<div class="heading"><h2>'+escape(t(title))+'</h2>'+(subtitle?'<p>'+escape(t(subtitle))+'</p>':'')+'</div>'}
-function field(id,key,type='text',hint=''){return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap"><input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(hint?'<p class="hint" id="'+id+'Hint">'+escape(t(hint))+'</p>':'')+'</div>'}
+function field(id,key,type='text',hint){
+ const description=hint===undefined?'':' aria-describedby="'+id+'Hint"';
+ return '<div class="field"><label for="'+id+'">'+escape(t(key))+'</label><div class="input-wrap"><input id="'+id+'" type="'+type+'" '+(id==='username'?'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65"':type==='password'?'autocomplete="'+(current?.kind==='register'?'new-password':'current-password')+'" maxlength="72"':'autocomplete="given-name" maxlength="100"')+description+' required>'+(type==='password'?'<button class="eye" type="button" data-eye="'+id+'" aria-label="'+escape(t('show'))+'">'+icon('eye')+'</button>':'')+'</div>'+(description?'<p class="hint" id="'+id+'Hint" aria-live="polite">'+(hint?escape(t(hint)):'')+'</p>':'')+'</div>';
+}
 function render(kind,html,handlers={},previous=null,retry=null){
  if(guideDialog){guideDialog.close();guideDialog.remove();guideDialog=null;}
  if(disposeChat){disposeChat();disposeChat=null;}
@@ -81,11 +89,15 @@ async function continueTelegram(){
  location.assign(url.href);
  navigationTimer=setTimeout(()=>{if(current?.kind==='loading'){home();setError('timeout');setBusy(false)}},25000);
 }
-function credentials(reg){
+function credentials(reg,previousUsername=''){
  current={kind:reg?'register':'login'};
- const html=heading(reg?'create':'login',null,reg?1:0)+'<form novalidate>'
-  +field('username','username','text',reg?'userHint':'')+field('password','password','password',reg?'passHint':'')
-  +(reg?field('repeat','repeat','password'):'')+button('submit',reg?'next':'login')+'</form>';
+ const copy=accountCopy[lang]||accountCopy.uz;
+ const badge='<div class="auth-owl" aria-hidden="true"><img src="/logo.svg" alt=""><span class="auth-seasonal-mark" hidden></span></div>';
+ const html='<div class="auth-heading">'+badge+heading(reg?'create':'login',null,reg?1:0)+'</div>'
+  +(reg?'<p class="auth-next">'+escape(copy.next)+'</p>':'')+'<form novalidate>'
+  +field('username','username','text',reg?'userHint':undefined)+field('password','password','password',reg?'passHint':undefined)
+  +(reg?field('repeat','repeat','password',''):'')+button('submit',reg?'next':'login')+'</form>'
+  +'<div class="auth-switch"><span>'+escape(reg?copy.hasAccount:copy.newAccount)+'</span>'+button('switchAccount',reg?'login':'register','link')+'</div>';
  render(reg?'register':'login',html,{submit:async()=>{
   const username=normalizeUsername($('#username').value),password=$('#password').value;
   if(!validUsername(username))throw fail('invalidUser');
@@ -97,14 +109,27 @@ function credentials(reg){
    if(!d.session){try{save((await api('login',{username,password})).session)}catch{credentials(false);$('#username').value=username;setError('createdLogin');return}}else save(d.session);
    setPending(true);if(d.resumed){await loadProfile(()=>credentials(true));return}protect();
   }else{save((await api('login',{username,password})).session);await loadProfile(()=>credentials(false))}
- }},home);
+ },switchAccount:()=>credentials(!reg,$('#username').value)},home);
+ $('#username').value=previousUsername;
  if(reg){const u=$('#username'),p=$('#password'),hint=$('#usernameHint'),passHint=$('#passwordHint');
   u.addEventListener('input',()=>{clearTimeout(usernameTimer);const seq=++checkSeq;hint.className='hint';hint.textContent=t('userHint');if(!validUsername(u.value))return;hint.textContent=t('checking');usernameTimer=setTimeout(async()=>{try{const d=await api('username_available',{username:normalizeUsername(u.value)});if(seq!==checkSeq||!hint.isConnected)return;hint.className='hint '+(d.available?'good':d.state==='pending'?'':'bad');hint.textContent=t(d.available?'available':d.state==='pending'?'pendingUsername':'taken')}catch{if(seq===checkSeq&&hint.isConnected){hint.className='hint';hint.textContent=t('userHint')}}},450)});
+  const repeat=$('#repeat'),repeatHint=$('#repeatHint');
+  function checkRepeat(){
+   const matches=Boolean(repeat.value&&repeat.value===p.value);
+   const mismatch=Boolean(repeat.value&&repeat.value.length>=p.value.length&&!matches);
+   const message=matches?copy.match:mismatch?t('mismatch'):'';
+   repeatHint.className='hint'+(matches?' good':mismatch?' bad':'');
+   if(repeatHint.textContent!==message)repeatHint.textContent=message;
+   repeat.setAttribute('aria-invalid',String(mismatch));
+  }
+  repeat.addEventListener('input',checkRepeat);
   p.addEventListener('input',()=>{
    const tooLong=new TextEncoder().encode(p.value).length>72;
    passHint.className='hint '+(validPassword(p.value)?'good':p.value?'bad':'');
    passHint.textContent=t(tooLong?'passwordTooLong':'passHint');
+   checkRepeat();
   });
+  if(previousUsername)u.dispatchEvent(new Event('input'));
  }
 }
 function protect(){setPending(true);render('protect','<div class="feature-icon">'+icon('shield')+'</div>'+heading('protect','protectSub',2)+'<div class="info">'+icon('info')+'<span>'+escape(t('protectInfo'))+'</span></div>'+button('verify','tgVerify','primary','telegram')+'<button type="button" class="link" id="exit">'+escape(t('cancel'))+'</button>',{verify:()=>guide(true),exit:async()=>{if(session)await api('logout');save(null);home()}})}
@@ -229,6 +254,8 @@ function mountSeasonalSnow(){
  function refresh(){
   const month=new Date().getMonth();
   const winter=month===11||month<=1;
+  const mark=screen.querySelector('.auth-seasonal-mark');
+  if(mark){mark.hidden=!winter;if(winter)mark.style.backgroundImage='url('+source+')'}
   if(!winter||!screen.classList.contains('home')||screen.classList.contains('auth-busy')||motion.matches||typeof Element.prototype.animate!=='function'){stop();return}
   const w=layer.clientWidth,h=layer.clientHeight;if(w<1||h<1)return;
   const key=Math.round(w/25)+':'+Math.round(h/25);
