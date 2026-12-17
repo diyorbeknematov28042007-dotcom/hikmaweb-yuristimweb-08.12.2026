@@ -157,6 +157,12 @@ function loading(wait,retry){
   return;
  }
  render('loading','<img class="auth-loading-owl" src="/loading-owl.webp" alt="" width="320" height="292"><div class="heading"><h2>'+escape(title)+'</h2><p>'+escape(note)+'</p></div><div class="auth-loading-dots" aria-hidden="true"><i></i><i></i><i></i></div>',{},null,retry);
+ const owl=$('.auth-loading-owl');
+ current.owlFlight=Promise.resolve(owl.decode?.()).then(()=>{
+  if(!owl.isConnected)return;
+  owl.classList.add('is-flying');
+  if(!document.hidden)return owl.getAnimations?.().find(animation=>animation.animationName==='owl-fly-in')?.finished;
+ }).catch(()=>{});
 }
 async function beginTelegram(link){
  const recovery=()=>{if(link)protect();else credentials(false);guide(link)};loading(true,recovery);
@@ -194,6 +200,7 @@ function workspaceAsset(url,stylesheet){
  return flight;
 }
 async function welcome(){
+ const loadingState=current?.kind==='loading'?current:null;
  let mountChat;
  try{
   const math=Promise.all([
@@ -202,6 +209,12 @@ async function welcome(){
   ]).catch(()=>{});
   [{mountChat}]=await Promise.all([import('./chat-ui.js'),workspaceAsset('/chat.css',true),math]);
  }catch{throw fail('unavailable')}
+ if(loadingState?.owlFlight&&!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  let deadline;
+  await Promise.race([loadingState.owlFlight,new Promise(resolve=>{deadline=setTimeout(resolve,950)})]);
+  clearTimeout(deadline);
+ }
+ if(loadingState&&current!==loadingState)return;
  if(!session)throw fail('expired');
  if(disposeChat){disposeChat();disposeChat=null;}
  clearTimeout(usernameTimer);clearTimeout(navigationTimer);checkSeq++;current={kind:'chat'};backAction=null;setError(null);
