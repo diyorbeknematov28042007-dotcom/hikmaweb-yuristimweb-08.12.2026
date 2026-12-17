@@ -85,11 +85,13 @@ html,body{height:100%;overflow:hidden}.langs button{min-height:44px;min-width:44
 .screen.auth-loading{justify-content:safe center;gap:12px;padding-block:12px;animation:none}
 .auth-loading .heading{width:100%}
 .auth-loading .heading p:empty{display:none}
-.auth-loading-owl{display:block;width:clamp(74px,19dvh,144px);height:auto;filter:drop-shadow(0 8px 12px #004d3522);animation:owl-fly-in .78s cubic-bezier(.2,.75,.26,1) both}
+.auth-loading-owl{display:block;width:clamp(74px,19dvh,144px);height:auto;visibility:hidden;filter:drop-shadow(0 8px 12px #004d3522)}
+.auth-loading-owl.is-flying{visibility:visible;animation:owl-fly-in .82s cubic-bezier(.3,.2,.55,1) both}
 @keyframes owl-fly-in{
- from{opacity:0;transform:translate3d(max(-46vw,-220px),-38px,0) rotate(-22deg) scale(.72)}
- 68%{opacity:1;transform:translate3d(10px,-10px,0) rotate(5deg) scale(1.04)}
- to{opacity:1;transform:translate3d(0,0,0) rotate(0) scale(1)}
+ from{transform:translate3d(calc(0px - min(50vw,240px) - 100%),34px,0) rotate(-22deg) scale(.86)}
+ 25%{transform:translate3d(calc(0px - min(38vw,180px)),-6px,0) rotate(-16deg) scale(.94)}
+ 67%{transform:translate3d(-22px,-24px,0) rotate(8deg) scale(1.04)}
+ to{transform:translate3d(0,0,0) rotate(0) scale(1)}
 }
 #snow-layer .loading-flake{width:clamp(14px,4.4vw,22px);height:auto}
 .auth-loading-dots{display:flex;align-items:center;gap:6px;min-height:22px;color:var(--brand)}
@@ -99,7 +101,7 @@ html,body{height:100%;overflow:hidden}.langs button{min-height:44px;min-width:44
 @keyframes auth-loading-dot{0%,65%,100%{opacity:.35;transform:translateY(0)}32%{opacity:1;transform:translateY(-4px)}}
 .screen.auth-busy:not(.auth-loading) .btn.primary:disabled>span::after{content:'…';margin-inline-start:5px}
 @media(max-height:600px){.screen.home{padding-top:clamp(12px,6dvh,36px);gap:14px}.screen.auth-loading{gap:8px}}
-@media(prefers-reduced-motion:reduce){.auth-loading-owl,.auth-loading-dots i{animation:none}}
+@media(prefers-reduced-motion:reduce){.auth-loading-owl.is-flying,.auth-loading-dots i{animation:none}}
 
 /* Auth forms must retain intrinsic height; the inner screen scrolls instead of shrinking the form. */
 #shell:not(.chat-active) .screen>*{flex-shrink:0}

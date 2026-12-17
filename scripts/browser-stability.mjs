@@ -413,8 +413,21 @@ try{
    if(mini){
     await signup.getByRole('heading',{name:'Ma’lumotlaringiz yuklanmoqda…',exact:true}).waitFor();
     const owl=signup.locator('.auth-loading-owl');
-    await signup.waitForFunction(()=>document.querySelector('.auth-loading-owl')?.naturalWidth===320);
+    await signup.locator('.auth-loading-owl.is-flying').waitFor({state:'visible'});
     assert.equal(await owl.evaluate(image=>getComputedStyle(image).animationName),'owl-fly-in');
+    const flight=await owl.evaluate(image=>{
+     const shell=image.closest('#shell').getBoundingClientRect();
+     const animation=image.getAnimations().find(item=>item.animationName==='owl-fly-in');
+     const duration=animation.effect.getTiming().duration;
+     animation.pause();animation.currentTime=0;
+     const start=image.getBoundingClientRect();
+     animation.currentTime=duration*.45;
+     const midway=image.getBoundingClientRect();
+     animation.currentTime=duration;
+     const landing=image.getBoundingClientRect();
+     return {offscreen:start.right<=shell.left,inside:midway.right>shell.left&&midway.left<landing.left,centered:Math.abs(landing.left+landing.width/2-shell.left-shell.width/2)<2};
+    });
+    assert.deepEqual(flight,{offscreen:true,inside:true,centered:true});
     assert.equal(await signup.locator('.loading-flake').count(),6);
     assert.equal(await signup.getByText('Hisobingiz tekshirilmoqda.',{exact:true}).count(),0);
     await signup.emulateMedia({reducedMotion:'reduce'});
@@ -422,9 +435,18 @@ try{
     assert.equal(await owl.evaluate(image=>getComputedStyle(image).animationName),'none');
     finishMiniResume();
     await signup.clock.setFixedTime(new Date());
+    await signup.emulateMedia({reducedMotion:'no-preference'});
+    await signup.evaluate(()=>{
+     document.addEventListener('animationstart',event=>{
+      if(event.animationName!=='owl-fly-in')return;
+      const flight=event.target.getAnimations().find(animation=>animation.animationName==='owl-fly-in');
+      flight?.finished.then(()=>{document.documentElement.dataset.owlLanded='true'},()=>{});
+     });
+    });
    }
    await signup.getByRole('button',{name:mini?'Boshlash':'Telegram bilan davom etish',exact:true}).click();
    await signup.locator('#shell.chat-active').waitFor();
+   if(mini)assert.equal(await signup.locator('html').getAttribute('data-owl-landed'),'true');
    assert.deepEqual(actions,mini?['mini_resume','telegram_signup','profile']:['signup','exchange','profile']);
    assert.equal(await signup.locator('#username').count(),0);
   }finally{finishMiniResume();await signup.close()}
