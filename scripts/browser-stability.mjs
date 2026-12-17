@@ -11,7 +11,7 @@ const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname;
  if(path==='/harness'){res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'");res.setHeader('Content-Type','text/html');return res.end('<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat.css"><div id="shell"><main id="screen"></main></div>')}
  const file=resolve(dist,'.'+path);if(!file.startsWith(dist+'/'))throw Error('path');
- const data=await readFile(file);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.css':'text/css','.svg':'image/svg+xml'})[extname(file)]||'application/octet-stream');res.end(data);
+ const data=await readFile(file);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.wasm':'application/wasm','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'})[extname(file)]||'application/octet-stream');res.end(data);
  }catch{res.statusCode=404;res.end()}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
@@ -74,12 +74,8 @@ try{
  assert.equal(validated.count,3);
  await page.evaluate(async()=>{const {mountChat}=await import('/chat-ui.js');window.disposeChat=mountChat({root:document.querySelector('#screen'),token:async()=>'synthetic',accountId:'11111111-1111-4111-8111-111111111111',onLogout:()=>{},lang:'uz',platform:'web'})});
  await page.locator('.chat-status').waitFor({state:'hidden'});
- const promptChip=page.getByRole('button',{name:'Ish va ta’til',exact:true});
- await promptChip.click();
- assert.match(await page.locator('.chat-input').inputValue(),/mehnat ta’tiliga/);
- assert.equal(request,null);
- assert.equal(await promptChip.isVisible(),false);
- await page.locator('.chat-input').fill('');
+ await page.getByRole('heading',{name:'Huquqiy savolingizni bering',exact:true}).waitFor();
+ assert.equal(await page.locator('.chat-empty button').count(),0);
  await page.getByRole('button',{name:'Ish Tez orada',exact:true}).click();
  await page.getByRole('heading',{name:'Ish rejimi hali tayyorlanmoqda'}).waitFor();
  const workArt=page.locator('.chat-work-art');
@@ -381,6 +377,8 @@ try{
  }finally{await authPage.close()}
  for(const mini of [false,true]){
   const signup=await browser.newPage({viewport:{width:390,height:844}});
+  let finishMiniResume;
+  const miniResumeGate=new Promise(resolve=>{finishMiniResume=resolve});
   try{
    const actions=[],profileID='22222222-2222-4222-8222-222222222222';
    const session={access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:profileID}};
@@ -396,9 +394,12 @@ try{
     }
     return route.fulfill({json:{session}});
    });
-   await signup.route('**/api/auth',route=>{
+   await signup.route('**/api/auth',async route=>{
     const data=route.request().postDataJSON();actions.push(data.action);
-    if(data.action==='mini_resume')return route.fulfill({status:404,json:{code:'telegram_unlinked'}});
+    if(data.action==='mini_resume'){
+     await miniResumeGate;
+     return route.fulfill({status:404,json:{code:'telegram_unlinked'}});
+    }
     if(data.action==='telegram_signup'){
      assert.equal(data.platform,'mini');assert.equal(data.initData,'synthetic-signed-init-data');
      return route.fulfill({json:{session}});
@@ -407,12 +408,26 @@ try{
     return route.fulfill({status:400,json:{code:'invalid_request'}});
    });
    await signup.route('**/api/chat',route=>route.fulfill({json:{profile,status,conversations:[]}}));
+   if(mini)await signup.clock.setFixedTime(new Date('2026-12-17T07:00:00+05:00'));
    await signup.goto(base+'/index.html');
+   if(mini){
+    await signup.getByRole('heading',{name:'Ma’lumotlaringiz yuklanmoqda…',exact:true}).waitFor();
+    const owl=signup.locator('.auth-loading-owl');
+    await signup.waitForFunction(()=>document.querySelector('.auth-loading-owl')?.naturalWidth===320);
+    assert.equal(await owl.evaluate(image=>getComputedStyle(image).animationName),'owl-fly-in');
+    assert.equal(await signup.locator('.loading-flake').count(),6);
+    assert.equal(await signup.getByText('Hisobingiz tekshirilmoqda.',{exact:true}).count(),0);
+    await signup.emulateMedia({reducedMotion:'reduce'});
+    await signup.waitForFunction(()=>!document.querySelector('.loading-flake'));
+    assert.equal(await owl.evaluate(image=>getComputedStyle(image).animationName),'none');
+    finishMiniResume();
+    await signup.clock.setFixedTime(new Date());
+   }
    await signup.getByRole('button',{name:mini?'Boshlash':'Telegram bilan davom etish',exact:true}).click();
    await signup.locator('#shell.chat-active').waitFor();
    assert.deepEqual(actions,mini?['mini_resume','telegram_signup','profile']:['signup','exchange','profile']);
    assert.equal(await signup.locator('#username').count(),0);
-  }finally{await signup.close()}
+  }finally{finishMiniResume();await signup.close()}
  }
  const adminPage=await browser.newPage({viewport:{width:390,height:844}});
  try{
